@@ -25,6 +25,7 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.models.dataset import DatasetAnalysisResponse
+from backend.app.models.integrated import IntegratedAnalysisResponse
 from backend.app.models.execution import (
     ExecutionRequest,
     ExecutionStatusResponse,
@@ -45,6 +46,7 @@ from backend.app.services.experiment_tracker import (
     make_experiment_record,
 )
 from backend.app.services.notebook_parser import NotebookParseError, parse_notebook
+from backend.app.services.integrated_analysis import build_integrated_analysis
 from backend.app.services.repair_engine import RepairError, generate_corrected_notebook
 from backend.app.services.execution_manager import (
     ExecutionManager,
@@ -297,6 +299,125 @@ async def upload_notebook(
         }
     finally:
         await file.close()
+
+
+@app.post(
+    "/api/analyze-integrated",
+    response_model=IntegratedAnalysisResponse,
+    tags=["integrated-analysis"],
+)
+async def analyze_integrated(
+    notebook: UploadFile | str | None = File(default=None),
+    dataset: UploadFile | str | None = File(default=None),
+    research_objective: str = Form(default="unspecified"),
+    target_column: str | None = Form(default=None),
+    identifier_column: str | None = Form(default=None),
+    group_column: str | None = Form(default=None),
+    date_column: str | None = Form(default=None),
+):
+    """Validate and analyze a notebook and CSV as one ML workflow."""
+    if notebook is None or dataset is None:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "missing_file",
+                "message": "Both a Jupyter Notebook and CSV dataset are required.",
+            },
+        )
+    if isinstance(notebook, str) or isinstance(dataset, str):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "missing_filename",
+                "message": "Both uploaded files must have filenames.",
+            },
+        )
+
+    try:
+        if research_objective not in RESEARCH_OBJECTIVES:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "invalid_research_objective",
+                    "message": "Select a supported research objective.",
+                },
+            )
+        notebook_filename = notebook.filename
+        dataset_filename = dataset.filename
+        if not notebook_filename or Path(notebook_filename).suffix.lower() != ".ipynb":
+            raise HTTPException(
+                status_code=415,
+                detail={
+                    "code": "unsupported_notebook_type",
+                    "message": "The notebook upload must use the .ipynb extension.",
+                },
+            )
+        if not dataset_filename or Path(dataset_filename).suffix.lower() != ".csv":
+            raise HTTPException(
+                status_code=415,
+                detail={
+                    "code": "unsupported_dataset_type",
+                    "message": "The dataset upload must use the .csv extension.",
+                },
+            )
+
+        notebook_content = await notebook.read(MAX_UPLOAD_SIZE_BYTES + 1)
+        dataset_content = await dataset.read(MAX_UPLOAD_SIZE_BYTES + 1)
+        if not notebook_content or not dataset_content:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "empty_file",
+                    "message": "Neither uploaded file may be empty.",
+                },
+            )
+        if len(notebook_content) > MAX_UPLOAD_SIZE_BYTES or len(dataset_content) > MAX_UPLOAD_SIZE_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail={
+                    "code": "file_too_large",
+                    "message": f"Each uploaded file must be at most {MAX_UPLOAD_SIZE_BYTES} bytes.",
+                },
+            )
+
+        try:
+            parsed_notebook = parse_notebook(
+                notebook_filename, notebook_content, research_objective
+            )
+            integrated = build_integrated_analysis(
+                parsed_notebook,
+                dataset_filename,
+                dataset_content,
+                research_objective=research_objective,
+                target_column=target_column,
+                identifier_column=identifier_column,
+                group_column=group_column,
+                date_column=date_column,
+            )
+        except NotebookParseError as error:
+            raise HTTPException(
+                status_code=error.status_code,
+                detail={"code": error.code, "message": error.message},
+            ) from error
+        except DatasetAnalysisError as error:
+            raise HTTPException(
+                status_code=error.status_code,
+                detail={"code": error.code, "message": error.message},
+            ) from error
+
+        notebook_id, access_token = _get_execution_store().create_original_notebook(
+            notebook_filename, notebook_content, research_objective
+        )
+        return {
+            "status": "success",
+            "notebook_id": notebook_id,
+            "access_token": access_token,
+            "notebook": parsed_notebook,
+            "integrated_analysis": integrated,
+        }
+    finally:
+        await notebook.close()
+        await dataset.close()
 
 
 @app.post(

@@ -39,32 +39,50 @@
         <section class="page-intro" aria-labelledby="page-heading">
           <h1 class="page-title" id="page-heading">Inspect a Jupyter Notebook</h1>
           <p class="page-description">
-            Upload an .ipynb file to inspect its structure, pipeline, and evaluation risks.
-            Analysis never executes notebook code; isolated execution is available only through an explicit experiment request.
+            Upload a notebook and its CSV dataset together to inspect the connected
+            pipeline, split strategy, and evaluation risks. Analysis never executes
+            notebook code; isolated execution is available only through an explicit experiment request.
           </p>
         </section>
 
         <form class="upload-card" id="upload-form">
-          <label class="upload-label" for="notebook-file">Notebook file</label>
-          <p class="upload-hint" id="upload-hint">Select a Jupyter Notebook (.ipynb), up to 10 MB.</p>
-          <label class="upload-label" for="research-objective">Research objective</label>
-          <select id="research-objective" name="research_objective">
-            <option value="unspecified">Not specified</option>
-            <option value="generalization">Generalize to new independent rows</option>
-            <option value="unseen_entities">Generalize to unseen entities</option>
-            <option value="forecasting">Predict future observations (forecasting)</option>
-          </select>
-          <input
-            class="upload-input"
-            id="notebook-file"
-            name="file"
-            type="file"
-            accept=".ipynb"
-            aria-describedby="upload-hint upload-message"
-          />
+          <div class="upload-field">
+            <label class="upload-label" for="notebook-file">Notebook file</label>
+            <p class="upload-hint" id="upload-hint">Select a Jupyter Notebook (.ipynb), up to 10 MB.</p>
+            <input
+              class="upload-input"
+              id="notebook-file"
+              name="file"
+              type="file"
+              accept=".ipynb"
+              aria-describedby="upload-hint upload-message"
+            />
+          </div>
+          <div class="upload-field">
+            <label class="upload-label" for="integrated-dataset-file">Corresponding dataset</label>
+            <p class="upload-hint" id="integrated-dataset-hint">Select the CSV used by the notebook. Both files are analyzed together.</p>
+            <input
+              class="upload-input"
+              id="integrated-dataset-file"
+              name="dataset"
+              type="file"
+              accept=".csv,text/csv"
+              aria-describedby="integrated-dataset-hint upload-message"
+            />
+          </div>
+          <div class="upload-field">
+            <label class="upload-label" for="research-objective">Research objective</label>
+            <select id="research-objective" name="research_objective">
+              <option value="unspecified">Not specified</option>
+              <option value="generalization">Generalize to new independent rows</option>
+              <option value="unseen_entities">Generalize to unseen entities</option>
+              <option value="forecasting">Predict future observations (forecasting)</option>
+            </select>
+          </div>
           <p class="upload-message hidden" id="upload-message" role="status" aria-live="polite"></p>
+          <p class="upload-message hidden" id="integrated-analysis-summary" role="status" aria-live="polite"></p>
           <div class="upload-actions">
-            <button class="btn" id="upload-btn" type="submit">Upload Notebook</button>
+            <button class="btn" id="upload-btn" type="submit">Analyze Notebook + Dataset</button>
           </div>
         </form>
       </div>
@@ -88,6 +106,11 @@
           <table class="detail-table" aria-label="Uploaded notebook summary">
             <tbody id="notebook-summary-body"></tbody>
           </table>
+          <section class="workspace-card" id="integrated-analysis-panel" aria-labelledby="integrated-analysis-heading">
+            <h2 id="integrated-analysis-heading">Integrated notebook + dataset analysis</h2>
+            <p id="integrated-analysis-details" class="card-note"></p>
+            <ul id="integrated-analysis-findings" class="finding-list"></ul>
+          </section>
           <h2 class="summary-subheading">Explore notebook</h2>
           <nav class="summary-feature-nav" aria-label="Explore notebook sections">
             <a class="feature-link" href="#overview">Overview</a>

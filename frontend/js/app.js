@@ -2,15 +2,19 @@
  * CodeTrace notebook upload and API-health indicator.
  */
 
-const API_BASE_URL = "https://codetrace-w4fm.onrender.com";
+const API_BASE_URL = "http://127.0.0.1:8000";
 const HEALTH_CHECK_INTERVAL_MS = 15_000;
 const GENERIC_UPLOAD_ERROR = "Something went wrong. Please try again later.";
 const healthIndicator = document.getElementById("api-health-indicator");
 const uploadForm = document.getElementById("upload-form");
 const uploadStage = document.getElementById("upload-stage");
 const notebookFile = document.getElementById("notebook-file");
+const integratedDatasetFile = document.getElementById("integrated-dataset-file");
 const uploadBtn = document.getElementById("upload-btn");
 const uploadMessage = document.getElementById("upload-message");
+const integratedAnalysisSummary = document.getElementById("integrated-analysis-summary");
+const integratedAnalysisDetails = document.getElementById("integrated-analysis-details");
+const integratedAnalysisFindings = document.getElementById("integrated-analysis-findings");
 const notebookSummary = document.getElementById("notebook-summary");
 const summaryBody = document.getElementById("notebook-summary-body");
 const inspectView = document.getElementById("inspect-view");
@@ -305,6 +309,12 @@ notebookFile.addEventListener("change", () => {
   }
 });
 
+integratedDatasetFile.addEventListener("change", () => {
+  if (integratedDatasetFile.files.length > 0) {
+    clearIntegratedAnalysisSummary();
+  }
+});
+
 datasetFile.addEventListener("change", () => {
   if (datasetFile.files.length > 0) {
     clearDatasetMessage();
@@ -323,22 +333,30 @@ uploadForm.addEventListener("submit", async (event) => {
     notebookFile.focus();
     return;
   }
+  const selectedDataset = integratedDatasetFile.files[0];
+  if (!selectedDataset) {
+    showUploadMessage("Choose the CSV dataset used by the notebook.", "error");
+    integratedDatasetFile.focus();
+    return;
+  }
 
   uploadInProgress = true;
   uploadBtn.disabled = true;
-  uploadBtn.textContent = "Uploading…";
-  showUploadMessage("Validating notebook…", "loading");
+  uploadBtn.textContent = "Analyzing…";
+  showUploadMessage("Validating notebook and dataset…", "loading");
+  clearIntegratedAnalysisSummary();
   notebookSummary.classList.add("hidden");
   summaryBody.replaceChildren();
 
   try {
     const formData = new FormData();
-    formData.append("file", selectedFile);
+    formData.append("notebook", selectedFile);
+    formData.append("dataset", selectedDataset);
     formData.append(
       "research_objective",
       document.getElementById("research-objective").value
     );
-    const response = await fetch(`${API_BASE_URL}/api/notebooks/upload`, {
+    const response = await fetch(`${API_BASE_URL}/api/analyze-integrated`, {
       method: "POST",
       body: formData
     });
@@ -373,6 +391,7 @@ uploadForm.addEventListener("submit", async (event) => {
     currentNotebookFile = selectedFile;
     currentNotebookId = data.notebook_id;
     currentNotebookToken = data.access_token;
+    renderIntegratedAnalysisSummary(data.integrated_analysis);
     correctedNotebookId = null;
     correctedNotebookAnalysis = null;
     currentTraceNotebook = null;
@@ -422,7 +441,7 @@ uploadForm.addEventListener("submit", async (event) => {
   } finally {
     uploadInProgress = false;
     uploadBtn.disabled = false;
-    uploadBtn.textContent = "Upload Notebook";
+    uploadBtn.textContent = "Analyze Notebook + Dataset";
   }
 });
 
@@ -1867,6 +1886,41 @@ function resetDatasetAnalysis() {
 function clearUploadMessage() {
   uploadMessage.textContent = "";
   uploadMessage.className = "upload-message hidden";
+}
+
+function clearIntegratedAnalysisSummary() {
+  integratedAnalysisSummary.textContent = "";
+  integratedAnalysisSummary.className = "upload-message hidden";
+}
+
+function renderIntegratedAnalysisSummary(analysis) {
+  if (!analysis || !analysis.dataset_profile || !analysis.linkage) {
+    clearIntegratedAnalysisSummary();
+    integratedAnalysisDetails.textContent = "";
+    integratedAnalysisFindings.replaceChildren();
+    return;
+  }
+  const profile = analysis.dataset_profile;
+  const linkage = analysis.linkage;
+  const findingCount = Array.isArray(analysis.findings) ? analysis.findings.length : 0;
+  integratedAnalysisSummary.textContent =
+    `Dataset: ${profile.row_count} rows, ${profile.column_count} columns. ` +
+    `Notebook linkage: ${linkage.status}. ${findingCount} integrated finding(s) require review.`;
+  integratedAnalysisSummary.className =
+    `upload-message ${linkage.status === "linked" && findingCount === 0 ? "success" : "loading"}`;
+  integratedAnalysisDetails.textContent =
+    `${linkage.message} Profiled ${profile.row_count} rows and ${profile.column_count} columns.`;
+  integratedAnalysisFindings.replaceChildren();
+  for (const finding of analysis.findings || []) {
+    const item = document.createElement("li");
+    item.className = "finding-item";
+    const heading = document.createElement("strong");
+    heading.textContent = `${finding.title} (${finding.severity})`;
+    const explanation = document.createElement("p");
+    explanation.textContent = finding.explanation || "";
+    item.append(heading, explanation);
+    integratedAnalysisFindings.append(item);
+  }
 }
 
 function resetRepairWorkflow() {

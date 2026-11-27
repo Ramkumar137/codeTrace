@@ -183,6 +183,20 @@ main.workspace-mode {
   font-weight: 600;
 }
 
+.upload-field + .upload-field {
+  margin-top: 20px;
+}
+
+.upload-field select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 .upload-hint {
   margin: 0 0 18px;
   color: var(--text-muted);

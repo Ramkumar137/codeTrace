@@ -11,8 +11,10 @@ customer, patient, or other personal information.
 | `forecasting_demo.ipynb` | Initial **Inspect Notebook** upload; select **Predict future observations (forecasting)** | Potential temporal findings for a randomized split without visible chronological sorting. It is source-analysis test input, not a runnable model. |
 | `execution_smoke_test.ipynb` | Initial upload, then **Experiments** | A small Python-standard-library notebook that can run in the default Docker image after associating `sample_dataset.csv`. It prints the row count and a simple feature average. |
 | `sample_dataset.csv` | **Overview → Analyze CSV**, and **Experiments → Associate a dataset** when running the smoke-test notebook | Dataset profile; can also be explicitly attached to a Docker run. |
-| `train_split.csv` | **Leakage & Evaluation Audit → Compare explicit train and test datasets → Training split CSV** | First half of the synthetic group-overlap example. |
-| `test_split.csv` | Same overlap form, **Test split CSV** | Shares `student_id` values with `train_split.csv`; expected to report overlap when group settings below are entered. |
+| `train_split.csv` | **Leakage & Evaluation Audit → Compare explicit train and test datasets → Training split CSV** | 240 rows from the 300-row synthetic group-overlap example. |
+| `test_split.csv` | Same overlap form, **Test split CSV** | 60 rows sharing all five `user_id` groups with `train_split.csv`. |
+| `sample_dataset.csv` | Overview → Analyze CSV, or the normal split demo | 300 synthetic report rows from five users, with 60 reports per user. |
+| `..\..\testing\normal_splitting_demo.ipynb` | Initial **Inspect Notebook** upload | Conventional row-level `train_test_split`; its generated train/test files share users. |
 
 Use the notebook and CSV files for their specific stages; uploading a notebook
 does not automatically upload or open a CSV referenced in notebook code.
@@ -23,6 +25,9 @@ does not automatically upload or open a CSV referenced in notebook code.
    `uvicorn backend.app.main:app --reload`. In a second terminal, serve the UI
    with `python -m http.server 5500 --directory frontend`, then open
    `http://127.0.0.1:5500`.
+   The command `python testing/normal_split.py` creates
+   `testing/normal_train_split.csv` and `testing/normal_test_split.csv` from
+   the 300-row sample dataset using a deterministic ordinary row split.
 2. **Inspect a notebook.** Upload one of the `.ipynb` files. Choose the research
    objective that matches the test: forecasting for `forecasting_demo.ipynb`,
    or the generalization objective for the preprocessing example. Review
@@ -35,7 +40,7 @@ does not automatically upload or open a CSV referenced in notebook code.
    `train_split.csv` and `test_split.csv`, then enter:
    - Evaluation objective: **Generalize to unseen entities/groups**
    - Identifier column: leave blank
-   - Group column: `student_id`
+   - Group column: `user_id`
 
    Click **Compare splits**. The report should show overlap evidence without
    exposing the raw student IDs. Group-column meaning is explicitly supplied
