@@ -26,10 +26,6 @@ const cellSelector = document.getElementById("cell-selector");
 const cellMeta = document.getElementById("cell-meta");
 const cellSource = document.getElementById("cell-source");
 const pipelineVersionSelect = document.getElementById("pipeline-version-select");
-const datasetForm = document.getElementById("dataset-upload-form");
-const datasetFile = document.getElementById("dataset-file");
-const datasetUploadBtn = document.getElementById("dataset-upload-btn");
-const datasetUploadMessage = document.getElementById("dataset-upload-message");
 const datasetResults = document.getElementById("dataset-results");
 const datasetColumns = document.getElementById("dataset-columns");
 const executionDatasetForm = document.getElementById("execution-dataset-form");
@@ -96,7 +92,6 @@ let graphHighlightFindingPaths = false;
 let graphSelectedFindingId = null;
 let healthCheckInProgress = false;
 let uploadInProgress = false;
-let datasetUploadInProgress = false;
 let overlapCheckInProgress = false;
 
 cellSelector.addEventListener("change", () => selectCell(Number(cellSelector.value)));
@@ -256,10 +251,13 @@ function showRoute() {
     workspaceRoute = currentNotebook ? "summary" : "upload";
   }
   const validWorkspaceRoutes = ["summary", "overview", "pipeline", "audit", "repairs", "execution", "verification", "cells", "evidence"];
-  if (!validWorkspaceRoutes.includes(workspaceRoute)) {
+  const hasNotebook = Boolean(currentNotebook);
+  if (!hasNotebook && validWorkspaceRoutes.includes(workspaceRoute) && workspaceRoute !== "upload") {
+    workspaceRoute = "upload";
+    window.history.replaceState(null, "", "#inspect");
+  } else if (!validWorkspaceRoutes.includes(workspaceRoute)) {
     workspaceRoute = currentNotebook ? "summary" : "upload";
   }
-  const hasNotebook = Boolean(currentNotebook);
   const showProductInfo = aboutIsVisible || workflowIsVisible;
   const showWorkspace = !showProductInfo && hasNotebook;
   const showUpload = !showProductInfo && !hasNotebook;
@@ -296,8 +294,8 @@ function showRoute() {
   });
 }
 
-if (!window.location.hash) {
-  window.history.replaceState(null, "", "#about");
+if (!window.location.hash || window.location.hash === "#") {
+  window.history.replaceState(null, "", "#inspect");
 }
 
 window.addEventListener("hashchange", showRoute);
@@ -312,12 +310,6 @@ notebookFile.addEventListener("change", () => {
 integratedDatasetFile.addEventListener("change", () => {
   if (integratedDatasetFile.files.length > 0) {
     clearIntegratedAnalysisSummary();
-  }
-});
-
-datasetFile.addEventListener("change", () => {
-  if (datasetFile.files.length > 0) {
-    clearDatasetMessage();
   }
 });
 
@@ -392,6 +384,9 @@ uploadForm.addEventListener("submit", async (event) => {
     currentNotebookId = data.notebook_id;
     currentNotebookToken = data.access_token;
     renderIntegratedAnalysisSummary(data.integrated_analysis);
+    if (data.integrated_analysis && data.integrated_analysis.dataset_profile) {
+      renderDatasetAnalysis(data.integrated_analysis.dataset_profile);
+    }
     correctedNotebookId = null;
     correctedNotebookAnalysis = null;
     currentTraceNotebook = null;
@@ -436,12 +431,13 @@ uploadForm.addEventListener("submit", async (event) => {
     }
     uploadStage.classList.add("hidden");
     window.location.hash = "#summary";
+    showRoute();
   } catch {
     showUploadMessage(GENERIC_UPLOAD_ERROR, "error");
   } finally {
     uploadInProgress = false;
     uploadBtn.disabled = false;
-    uploadBtn.textContent = "Analyze Notebook + Dataset";
+    uploadBtn.textContent = "Analyze";
   }
 });
 
@@ -488,7 +484,6 @@ document.getElementById("choose-another-notebook").addEventListener("click", () 
   showPairedLaunchStatus("", "hidden");
   pipelineVersionSelect.replaceChildren(new Option("Original notebook", "original"));
   document.getElementById("pipeline-version-status").textContent = "";
-  datasetForm.reset();
   resetDatasetAnalysis();
   uploadForm.reset();
   clearUploadMessage();
@@ -498,67 +493,6 @@ document.getElementById("choose-another-notebook").addEventListener("click", () 
   window.location.hash = "#inspect";
   showRoute();
   notebookFile.focus();
-});
-
-datasetForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (datasetUploadInProgress) {
-    return;
-  }
-
-  const selectedFile = datasetFile.files[0];
-  if (!selectedFile) {
-    showDatasetMessage("Choose a .csv file to analyze.", "error");
-    datasetFile.focus();
-    return;
-  }
-
-  datasetUploadInProgress = true;
-  datasetUploadBtn.disabled = true;
-  datasetUploadBtn.textContent = "Analyzing…";
-  datasetResults.classList.add("hidden");
-  datasetColumns.replaceChildren();
-  showDatasetMessage("Analyzing the uploaded CSV…", "loading");
-
-  try {
-    const formData = new FormData();
-    formData.append("file", selectedFile);
-    const response = await fetch(`${API_BASE_URL}/api/datasets/analyze`, {
-      method: "POST",
-      body: formData
-    });
-
-    let data;
-    try {
-      data = await response.json();
-    } catch {
-      throw new Error("The server returned a non-JSON response.");
-    }
-
-    if (!response.ok) {
-      const message = response.status >= 500
-        ? GENERIC_UPLOAD_ERROR
-        : data && data.detail && typeof data.detail.message === "string"
-          ? data.detail.message
-          : "The dataset could not be analyzed. Please check the file and try again.";
-      showDatasetMessage(message, "error");
-      return;
-    }
-
-    if (!isDatasetSuccessResponse(data)) {
-      showDatasetMessage("The server response did not contain a valid dataset profile.", "error");
-      return;
-    }
-
-    renderDatasetAnalysis(data.dataset);
-    showDatasetMessage("CSV analysis complete. Only aggregate profile data is displayed.", "success");
-  } catch {
-    showDatasetMessage(GENERIC_UPLOAD_ERROR, "error");
-  } finally {
-    datasetUploadInProgress = false;
-    datasetUploadBtn.disabled = false;
-    datasetUploadBtn.textContent = "Analyze CSV";
-  }
 });
 
 executionDatasetForm.addEventListener("submit", async (event) => {
@@ -1802,11 +1736,6 @@ function showUploadMessage(message, state) {
   uploadMessage.className = `upload-message ${state}`;
 }
 
-function showDatasetMessage(message, state) {
-  datasetUploadMessage.textContent = message;
-  datasetUploadMessage.className = `upload-message ${state}`;
-}
-
 function renderGroupPartitionVisualization(visualization) {
   const section = document.createElement("li");
   section.className = "finding-card group-partition-visualization";
@@ -1871,16 +1800,17 @@ function showOverlapMessage(message, state) {
   overlapMessage.className = `upload-message ${state}`;
 }
 
-function clearDatasetMessage() {
-  datasetUploadMessage.textContent = "";
-  datasetUploadMessage.className = "upload-message hidden";
-}
-
 function resetDatasetAnalysis() {
-  clearDatasetMessage();
-  datasetResults.classList.add("hidden");
-  document.getElementById("dataset-summary").textContent = "";
-  datasetColumns.replaceChildren();
+  if (datasetResults) {
+    datasetResults.classList.add("hidden");
+  }
+  const summaryEl = document.getElementById("dataset-summary");
+  if (summaryEl) {
+    summaryEl.textContent = "";
+  }
+  if (datasetColumns) {
+    datasetColumns.replaceChildren();
+  }
 }
 
 function clearUploadMessage() {
@@ -2035,28 +1965,41 @@ function isOverlapSuccessResponse(data) {
 }
 
 function renderDatasetAnalysis(dataset) {
-  document.getElementById("dataset-summary").textContent =
-    `${dataset.filename} · ${dataset.row_count} data row(s) · ${dataset.column_count} column(s)`;
-  datasetColumns.replaceChildren();
+  if (!dataset) {
+    return;
+  }
+  const summaryEl = document.getElementById("dataset-summary");
+  if (summaryEl) {
+    summaryEl.textContent =
+      `${dataset.filename || "Dataset"} · ${dataset.row_count} data row(s) · ${dataset.column_count} column(s)`;
+  }
+  if (datasetColumns) {
+    datasetColumns.replaceChildren();
 
-  dataset.columns.forEach((column) => {
-    const row = document.createElement("tr");
-    const name = document.createElement("td");
-    const type = document.createElement("td");
-    const missing = document.createElement("td");
-    const numeric = document.createElement("td");
-    name.textContent = column.name;
-    type.textContent = column.inferred_type;
-    missing.textContent =
-      `${column.missing_values} (${column.missing_percentage}% of rows)`;
-    numeric.textContent = column.numeric_summary
-      ? `n=${column.numeric_summary.count} · min=${column.numeric_summary.minimum} · max=${column.numeric_summary.maximum} · mean=${column.numeric_summary.mean}`
-      : "Not applicable";
-    row.append(name, type, missing, numeric);
-    datasetColumns.appendChild(row);
-  });
+    (dataset.columns || []).forEach((column) => {
+      const row = document.createElement("tr");
+      const name = document.createElement("td");
+      const type = document.createElement("td");
+      const missing = document.createElement("td");
+      const numeric = document.createElement("td");
+      name.textContent = column.name;
+      type.textContent = column.inferred_type;
+      const missingPct = typeof column.missing_percentage === "number"
+        ? column.missing_percentage
+        : (dataset.row_count ? Math.round((column.missing_values / dataset.row_count) * 100 * 100) / 100 : 0);
+      missing.textContent =
+        `${column.missing_values} (${missingPct}% of rows)`;
+      numeric.textContent = column.numeric_summary
+        ? `n=${column.numeric_summary.count} · min=${column.numeric_summary.minimum} · max=${column.numeric_summary.maximum} · mean=${column.numeric_summary.mean}`
+        : "Not applicable";
+      row.append(name, type, missing, numeric);
+      datasetColumns.appendChild(row);
+    });
+  }
 
-  datasetResults.classList.remove("hidden");
+  if (datasetResults) {
+    datasetResults.classList.remove("hidden");
+  }
 }
 
 function showNotebookSummary(notebook) {
@@ -2241,10 +2184,10 @@ function renderGraph(graph, findings) {
   const unresolvedList = document.getElementById("graph-unresolved");
   const graphSvg = document.getElementById("pipeline-graph");
   const graphViewport = document.getElementById("graph-viewport");
-  nodesList.replaceChildren();
-  edgesList.replaceChildren();
-  unresolvedList.replaceChildren();
-  graphSvg.replaceChildren();
+  if (nodesList) nodesList.replaceChildren();
+  if (edgesList) edgesList.replaceChildren();
+  if (unresolvedList) unresolvedList.replaceChildren();
+  if (graphSvg) graphSvg.replaceChildren();
   const empty = document.getElementById("graph-empty");
   const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
   const edges = Array.isArray(graph.edges) ? graph.edges : [];
@@ -2458,8 +2401,9 @@ function renderWorkflowStages(graph, findings) {
 
   const activeStages = stages.filter((stage) => stage.nodes.length);
   const stageList = document.getElementById("workflow-stages");
-  stageList.replaceChildren();
-  document.getElementById("workflow-summary").textContent = graph.nodes.length
+  if (stageList) stageList.replaceChildren();
+  const workflowSummaryEl = document.getElementById("workflow-summary");
+  if (workflowSummaryEl) workflowSummaryEl.textContent = graph.nodes.length
     ? `${graph.nodes.length} recognized operation${graph.nodes.length === 1 ? "" : "s"} across ${activeStages.length} workflow stage${activeStages.length === 1 ? "" : "s"} · ${graph.edges.length} inferred variable link${graph.edges.length === 1 ? "" : "s"} · ${findings.length} potential finding${findings.length === 1 ? "" : "s"}`
     : "No supported operations were recognized in the notebook source.";
 

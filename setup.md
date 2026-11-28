@@ -36,6 +36,8 @@ The frontend is static HTML and JavaScript. It can be opened directly from the f
 ```text
 python -m http.server 5500 --directory frontend
 ```
+The Frontend is available at http://127.0.0.1:8000.
+
 Alternatively, open `frontend/index.html` directly in a browser.
 
 

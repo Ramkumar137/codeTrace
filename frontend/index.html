@@ -14,7 +14,7 @@
   <!-- ── Header ─────────────────────────────────────────────────────────── -->
   <header class="site-header">
     <div class="container header-inner">
-      <a class="logo" href="#" aria-label="CodeTrace home">
+      <a class="logo" href="#inspect" aria-label="CodeTrace home">
         <span
           class="logo-bracket"
           id="api-health-indicator"
@@ -90,13 +90,11 @@
       <section class="investigation hidden" id="investigation-workspace" aria-label="Notebook investigation workspace">
         <nav class="workspace-nav" aria-label="Notebook investigation pages">
           <a href="#summary" data-workspace-route="summary">Notebook summary</a>
-          <a href="#overview" data-workspace-route="overview">Overview</a>
           <a href="#pipeline" data-workspace-route="pipeline">Pipeline Trace</a>
           <a href="#audit" data-workspace-route="audit">Leakage &amp; Evaluation Audit</a>
           <a href="#repairs" data-workspace-route="repairs">Repair Center</a>
           <a href="#execution" data-workspace-route="execution">Experiments</a>
           <a href="#verification" data-workspace-route="verification">Verification</a>
-          <a href="#cells" data-workspace-route="cells">Cell Explorer</a>
           <a href="#evidence" data-workspace-route="evidence">Reports</a>
         </nav>
 
@@ -114,13 +112,7 @@
           <h2 class="summary-subheading">Explore notebook</h2>
           <nav class="summary-feature-nav" aria-label="Explore notebook sections">
             <a class="feature-link" href="#overview">Overview</a>
-            <a class="feature-link" href="#pipeline">Pipeline Trace</a>
-            <a class="feature-link" href="#audit">Leakage &amp; Evaluation Audit</a>
-            <a class="feature-link" href="#repairs">Repair Center</a>
-            <a class="feature-link" href="#execution">Experiments</a>
-            <a class="feature-link" href="#verification">Verification & comparison</a>
             <a class="feature-link" href="#cells">Cell Explorer</a>
-            <a class="feature-link" href="#evidence">Evidence Reports</a>
           </nav>
           <div class="summary-footer">
             <p class="section-description">Choose a section above to review the notebook inspection results.</p>
@@ -129,6 +121,9 @@
         </section>
 
         <section class="workspace-section workspace-page hidden" id="overview-section" data-workspace-page="overview">
+          <div style="margin-bottom: 14px;">
+            <a href="#summary" class="back-link">← Back to summary</a>
+          </div>
           <h2>Overview</h2>
           <div class="overview-metadata">
             <div><span>Filename</span><strong id="overview-filename"></strong></div>
@@ -157,29 +152,12 @@
             </article>
           </div>
           <section class="workspace-card dataset-card" aria-labelledby="dataset-analysis-heading">
-            <h3 id="dataset-analysis-heading">Analyze an explicitly uploaded CSV</h3>
+            <h3 id="dataset-analysis-heading">Dataset profile</h3>
             <p class="card-note">
-              CodeTrace analyzes only the CSV you select here. It does not open dataset paths
-              mentioned in notebook source or retain uploaded rows.
+              Aggregate column profile and statistical summary for the analyzed CSV dataset.
             </p>
-            <form id="dataset-upload-form" class="dataset-upload-form">
-              <label class="upload-label" for="dataset-file">CSV dataset</label>
-              <p class="upload-hint" id="dataset-upload-hint">UTF-8 .csv, up to 10 MB.</p>
-              <input
-                class="upload-input"
-                id="dataset-file"
-                name="file"
-                type="file"
-                accept=".csv,text/csv"
-                aria-describedby="dataset-upload-hint dataset-upload-message"
-              />
-              <p class="upload-message hidden" id="dataset-upload-message" role="status" aria-live="polite"></p>
-              <div class="upload-actions">
-                <button class="btn" id="dataset-upload-btn" type="submit">Analyze CSV</button>
-              </div>
-            </form>
             <section id="dataset-results" class="dataset-results hidden" aria-labelledby="dataset-results-heading">
-              <h4 id="dataset-results-heading">Dataset profile</h4>
+              <h4 id="dataset-results-heading">Columns summary</h4>
               <p id="dataset-summary" class="card-note"></p>
               <div class="dataset-table-wrap" tabindex="0" aria-label="Scrollable dataset column profile">
                 <table class="dataset-table">
@@ -478,6 +456,9 @@
         </section>
 
         <section class="workspace-section workspace-page hidden" id="cells-section" data-workspace-page="cells">
+          <div style="margin-bottom: 14px;">
+            <a href="#summary" class="back-link">← Back to summary</a>
+          </div>
           <h2>Cell Explorer</h2>
           <label class="upload-label" for="cell-selector">Select a notebook cell</label>
           <select class="cell-selector" id="cell-selector"></select>

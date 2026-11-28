@@ -83,12 +83,40 @@ def _profile_dataset(filename: str, content: bytes) -> dict[str, Any]:
     for column in columns:
         values = [row[column] for row in rows]
         non_empty = [value for value in values if value]
+        inferred = _column_type(values)
+        numeric_summary = None
+        if inferred in {"integer", "number"} and non_empty:
+            nums: list[float] = []
+            for value in non_empty:
+                try:
+                    nums.append(float(value))
+                except ValueError:
+                    pass
+            if nums:
+                min_val = min(nums)
+                max_val = max(nums)
+                mean_val = sum(nums) / len(nums)
+
+                def _fmt(n: float) -> str:
+                    return f"{int(n)}" if n.is_integer() else f"{round(n, 4)}"
+
+                numeric_summary = {
+                    "count": len(nums),
+                    "minimum": _fmt(min_val),
+                    "maximum": _fmt(max_val),
+                    "mean": _fmt(mean_val),
+                }
+        missing_count = len(values) - len(non_empty)
+        missing_pct = round(missing_count / len(rows) * 100, 2) if rows else 0.0
         column_profiles.append(
             {
                 "name": column,
-                "inferred_type": _column_type(values),
-                "missing_values": len(values) - len(non_empty),
+                "inferred_type": inferred,
+                "non_empty_values": len(non_empty),
+                "missing_values": missing_count,
+                "missing_percentage": missing_pct,
                 "unique_values": len(set(non_empty)),
+                "numeric_summary": numeric_summary,
             }
         )
 
