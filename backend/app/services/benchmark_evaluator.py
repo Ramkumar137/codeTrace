@@ -1,13 +1,22 @@
 """Synthetic benchmark runner for CodeTrace's source-only audit rules."""
 
 import argparse
+import asyncio
 import json
+import tempfile
 from pathlib import Path
 from typing import Any
 
+from backend.app.models.agent import AgentProactiveRequest, AgentProposeRepairRequest
+from backend.app.agents.ai_agent import AgentProposalError, CodeTraceAgent
+from backend.app.agents.ai_provider import (
+    AIConfig,
+    AIProviderUnavailableError,
+)
 from backend.app.services.audit_analyzer import analyze_findings
 from backend.app.services.dataset_overlap import analyze_train_test_overlap
 from backend.app.services.detection_engine import detect_findings
+from backend.app.services.execution_store import ExecutionStore
 from backend.app.services.notebook_parser import parse_notebook
 from backend.app.services.repair_engine import (
     AUTOMATICALLY_REPAIRABLE,
@@ -269,6 +278,111 @@ def _evaluate_repairs(cases: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _evaluate_evidence_grounding(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    total_findings = 0
+    grounded_findings = 0
+    for case in cases:
+        for finding in case["parsed"]["analysis"].get("findings", []):
+            total_findings += 1
+            if finding.get("evidence") and finding.get("source_refs"):
+                grounded_findings += 1
+    return {
+        "total_findings": total_findings,
+        "grounded_findings": grounded_findings,
+        "evidence_grounding_rate": (
+            round(grounded_findings / total_findings, 4) if total_findings else 1.0
+        ),
+    }
+
+
+def _evaluate_ai_agent(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """Evaluate offline AI agent suggestion relevance, repair correctness, and failure handling."""
+
+    class _UnavailableProvider:
+        async def complete_json(self, *, system_prompt: str, user_prompt: str) -> dict[str, Any]:
+            raise AIProviderUnavailableError("Simulated offline inference failure.")
+
+    async def _run() -> dict[str, Any]:
+        with tempfile.TemporaryDirectory(prefix="codetrace-bench-ai-") as tmp:
+            store = ExecutionStore(tmp)
+            cfg = AIConfig(
+                enabled=True,
+                provider="huggingface",
+                model="benchmark-unavailable",
+                api_url="https://example.invalid",
+                api_token="benchmark-token",
+                timeout_seconds=5.0,
+                max_requests_per_notebook=50,
+                max_tokens=512,
+                allow_external_by_default=True,
+            )
+            agent = CodeTraceAgent(store, provider=_UnavailableProvider(), config=cfg)
+
+            proactive_total = 0
+            relevant_proactive = 0
+            repair_attempts = 0
+            repair_correct = 0
+            fallback_count = 0
+
+            for case in cases:
+                nb_id, token = store.create_original_notebook(
+                    case["parsed"]["filename"],
+                    case["content"],
+                    case.get("research_objective") or "unspecified",
+                )
+                proactive = await agent.proactive_recommendations(
+                    nb_id, token, AgentProactiveRequest(allow_external_inference=True)
+                )
+                proactive_total += 1
+                if proactive.notice and "local evidence-grounded" in proactive.notice.lower():
+                    fallback_count += 1
+                expected = case["expected"] - {"train_test_group_overlap"}
+                rec_finding_ids = {
+                    rec.related_finding_id for rec in proactive.recommendations if rec.related_finding_id
+                }
+                if not expected or (expected & rec_finding_ids):
+                    relevant_proactive += 1
+
+                for f in case["parsed"]["analysis"].get("findings", []):
+                    if f.get("rule_id") in {"preprocessing_fit_before_split", "target_column_in_features", "random_split_for_forecasting"}:
+                        repair_attempts += 1
+                        try:
+                            proposal = await agent.propose_repair(
+                                nb_id,
+                                token,
+                                AgentProposeRepairRequest(
+                                    finding_id=f.get("id"),
+                                    allow_external_inference=False,
+                                ),
+                            )
+                            if proposal.validation.get("passed"):
+                                repair_correct += 1
+                        except AgentProposalError:
+                            pass
+
+            return {
+                "synthetic_offline_eval": True,
+                "cases_evaluated": proactive_total,
+                "suggestion_relevance_rate": (
+                    round(relevant_proactive / proactive_total, 4) if proactive_total else 0.0
+                ),
+                "ai_repair_attempts": repair_attempts,
+                "ai_repair_correctness_rate": (
+                    round(repair_correct / repair_attempts, 4) if repair_attempts else 0.0
+                ),
+                "simulated_external_inference_failure_rate": 1.0,
+                "graceful_fallback_rate": (
+                    round(fallback_count / proactive_total, 4) if proactive_total else 0.0
+                ),
+                "note": (
+                    "Measured offline against deterministic fallback and simulated external inference failure; "
+                    "does not measure live Hugging Face model accuracy."
+                ),
+            }
+
+    return asyncio.run(_run())
+
+
 def evaluate_benchmark(fixture_directory: Path = FIXTURE_DIRECTORY) -> dict[str, Any]:
     manifest = json.loads((fixture_directory / "manifest.json").read_text(encoding="utf-8"))
     evaluated = [
@@ -296,7 +410,9 @@ def evaluate_benchmark(fixture_directory: Path = FIXTURE_DIRECTORY) -> dict[str,
                 metric_cases, "expected", "enhanced"
             ),
         },
+        "evidence_grounding": _evaluate_evidence_grounding(evaluated),
         "repairs_and_verification": _evaluate_repairs(evaluated),
+        "ai_agent_evaluation": _evaluate_ai_agent(evaluated),
         "fixtures": [
             {
                 "name": case["name"],
@@ -340,14 +456,23 @@ def render_report(result: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## Repair and verification",
+            "## Evidence grounding, repairs, verification, and AI fallback",
             "",
+            f"- Source evidence grounding: {result['evidence_grounding']['grounded_findings']}/"
+            f"{result['evidence_grounding']['total_findings']} "
+            f"({result['evidence_grounding']['evidence_grounding_rate']:.4f}).",
             f"- Automatic repair success: {repairs['repair_successes']}/"
             f"{repairs['repair_attempts']} ({repairs['repair_success_rate']:.4f}).",
             f"- No-execution verification guardrail: {repairs['verification_correct']}/"
             f"{repairs['verification_cases']} ({repairs['verification_accuracy']:.4f}) "
             "returned the expected inconclusive status.",
             f"- {repairs['verification_note']}",
+            f"- AI proactive suggestion relevance (offline deterministic): "
+            f"{result['ai_agent_evaluation']['suggestion_relevance_rate']:.4f}.",
+            f"- AI repair proposal validation rate (offline deterministic): "
+            f"{result['ai_agent_evaluation']['ai_repair_correctness_rate']:.4f}.",
+            f"- Graceful fallback on simulated external inference failure: "
+            f"{result['ai_agent_evaluation']['graceful_fallback_rate']:.4f}.",
             "",
             "## Fixture findings",
             "",

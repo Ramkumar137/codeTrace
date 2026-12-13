@@ -40,6 +40,10 @@ pip-wheel-metadata/
 htmlcov/
 
 *.log
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.codetrace/
 
 .ipynb_checkpoints/
 

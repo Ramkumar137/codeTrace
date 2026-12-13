@@ -188,6 +188,41 @@ class ExecutionStore:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS notebook_context_cache (
+                notebook_id TEXT PRIMARY KEY REFERENCES notebooks(notebook_id),
+                integrated_analysis TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agent_proposals (
+                proposal_id TEXT PRIMARY KEY,
+                notebook_id TEXT NOT NULL REFERENCES notebooks(notebook_id),
+                finding_id TEXT,
+                status TEXT NOT NULL,
+                proposal_json TEXT NOT NULL,
+                corrected_notebook_id TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agent_interactions (
+                interaction_id TEXT PRIMARY KEY,
+                notebook_id TEXT NOT NULL REFERENCES notebooks(notebook_id),
+                section TEXT NOT NULL,
+                question TEXT NOT NULL,
+                response_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
         connection.commit()
         try:
             yield connection
@@ -897,3 +932,187 @@ class ExecutionStore:
         ):
             return None
         return bytes(row["artifact"])
+
+    def save_integrated_context(
+        self, notebook_id: str, integrated_analysis: dict[str, Any]
+    ) -> None:
+        """Persist aggregate dataset linkage and profile summary (never raw rows)."""
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO notebook_context_cache (notebook_id, integrated_analysis, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(notebook_id) DO UPDATE SET
+                    integrated_analysis = excluded.integrated_analysis,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    notebook_id,
+                    json.dumps(integrated_analysis, ensure_ascii=False),
+                    _now(),
+                ),
+            )
+
+    def get_integrated_context(
+        self, notebook_id: str, access_token: str
+    ) -> dict[str, Any] | None:
+        notebook = self.get_notebook(notebook_id, access_token)
+        if notebook is None:
+            return None
+        original_id = (
+            notebook["original_notebook_id"]
+            if notebook["notebook_type"] == "corrected"
+            else notebook_id
+        )
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT integrated_analysis FROM notebook_context_cache WHERE notebook_id = ?",
+                (original_id,),
+            ).fetchone()
+        return json.loads(row["integrated_analysis"]) if row else None
+
+    def save_agent_proposal(
+        self, notebook_id: str, proposal: dict[str, Any]
+    ) -> dict[str, Any]:
+        now = _now()
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO agent_proposals (
+                    proposal_id, notebook_id, finding_id, status,
+                    proposal_json, corrected_notebook_id, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    proposal["proposal_id"],
+                    notebook_id,
+                    proposal.get("finding_id"),
+                    proposal["status"],
+                    json.dumps(proposal, ensure_ascii=False),
+                    proposal.get("corrected_notebook_id"),
+                    now,
+                    now,
+                ),
+            )
+        return proposal
+
+    def get_agent_proposal(
+        self, proposal_id: str, notebook_id: str, access_token: str
+    ) -> dict[str, Any] | None:
+        notebook = self.get_notebook_for_repair(notebook_id, access_token)
+        if notebook is None:
+            return None
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT proposal_json, status, corrected_notebook_id
+                FROM agent_proposals
+                WHERE proposal_id = ? AND notebook_id = ?
+                """,
+                (proposal_id, notebook_id),
+            ).fetchone()
+        if row is None:
+            return None
+        proposal = json.loads(row["proposal_json"])
+        proposal["status"] = row["status"]
+        proposal["corrected_notebook_id"] = row["corrected_notebook_id"]
+        return proposal
+
+    def list_agent_proposals(
+        self, notebook_id: str, access_token: str
+    ) -> list[dict[str, Any]] | None:
+        notebook = self.get_notebook_for_repair(notebook_id, access_token)
+        if notebook is None:
+            return None
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT proposal_json, status, corrected_notebook_id
+                FROM agent_proposals
+                WHERE notebook_id = ?
+                ORDER BY created_at DESC
+                """,
+                (notebook_id,),
+            ).fetchall()
+        proposals = []
+        for row in rows:
+            item = json.loads(row["proposal_json"])
+            item["status"] = row["status"]
+            item["corrected_notebook_id"] = row["corrected_notebook_id"]
+            proposals.append(item)
+        return proposals
+
+    def update_agent_proposal_status(
+        self,
+        proposal_id: str,
+        notebook_id: str,
+        status: str,
+        corrected_notebook_id: str | None = None,
+    ) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                """
+                UPDATE agent_proposals
+                SET status = ?, corrected_notebook_id = COALESCE(?, corrected_notebook_id), updated_at = ?
+                WHERE proposal_id = ? AND notebook_id = ?
+                """,
+                (status, corrected_notebook_id, _now(), proposal_id, notebook_id),
+            )
+
+    def save_agent_interaction(
+        self, notebook_id: str, section: str, question: str, response: dict[str, Any]
+    ) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO agent_interactions (
+                    interaction_id, notebook_id, section, question, response_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    response["interaction_id"],
+                    notebook_id,
+                    section,
+                    question,
+                    json.dumps(response, ensure_ascii=False),
+                    _now(),
+                ),
+            )
+
+    def list_agent_interactions(
+        self, notebook_id: str, access_token: str, limit: int = 20
+    ) -> list[dict[str, Any]] | None:
+        notebook = self.get_notebook(notebook_id, access_token)
+        if notebook is None:
+            return None
+        original_id = (
+            notebook["original_notebook_id"]
+            if notebook["notebook_type"] == "corrected"
+            else notebook_id
+        )
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT response_json
+                FROM agent_interactions
+                WHERE notebook_id = ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (original_id, limit),
+            ).fetchall()
+        return [json.loads(row["response_json"]) for row in rows]
+
+    def count_agent_requests(self, notebook_id: str) -> int:
+        with self._connect() as connection:
+            interactions_count = connection.execute(
+                "SELECT COUNT(*) AS cnt FROM agent_interactions WHERE notebook_id = ?",
+                (notebook_id,),
+            ).fetchone()["cnt"]
+            proposals_count = connection.execute(
+                "SELECT COUNT(*) AS cnt FROM agent_proposals WHERE notebook_id = ?",
+                (notebook_id,),
+            ).fetchone()["cnt"]
+        return int(interactions_count) + int(proposals_count)

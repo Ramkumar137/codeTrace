@@ -291,7 +291,13 @@ def build_report_data(
                 "A persisted verification is associated with inconsistent notebook or execution records."
             )
 
+    original_finding_ids = {
+        finding.get("id")
+        for finding in parsed["analysis"].get("findings", [])
+        if finding.get("id")
+    }
     approved_by_repair: dict[str, list[dict[str, Any]]] = {}
+    ai_approved_repairs: dict[str, dict[str, Any]] = {}
     repairs_by_id = {
         item.get("repair_id"): item
         for item in parsed["analysis"].get("repairs", [])
@@ -305,17 +311,32 @@ def build_report_data(
             repair = manifest.get("repair", {})
             repair_id = repair.get("repair_id")
             if repair_id:
-                proposal = repairs_by_id.get(repair_id)
                 finding_manifest = manifest.get("finding")
-                if (
-                    proposal is None
-                    or repair.get("finding_id") != proposal.get("finding_id")
-                    or not isinstance(finding_manifest, dict)
-                    or finding_manifest.get("id") != proposal.get("finding_id")
-                ):
-                    raise ReportGenerationError(
-                        "A persisted repair manifest does not match the stored original finding."
+                if manifest.get("source") == "ai_assisted_repair":
+                    ai_proposal = store.get_agent_proposal(
+                        repair_id, notebook_id, access_token
                     )
+                    if (
+                        ai_proposal is None
+                        or ai_proposal.get("status") != "approved"
+                        or ai_proposal.get("corrected_notebook_id")
+                        != version["notebook_id"]
+                    ):
+                        raise ReportGenerationError(
+                            "A persisted AI repair manifest does not match an approved proposal."
+                        )
+                    ai_approved_repairs[repair_id] = repair
+                else:
+                    proposal = repairs_by_id.get(repair_id)
+                    if (
+                        proposal is None
+                        or repair.get("finding_id") != proposal.get("finding_id")
+                        or not isinstance(finding_manifest, dict)
+                        or finding_manifest.get("id") != proposal.get("finding_id")
+                    ):
+                        raise ReportGenerationError(
+                            "A persisted repair manifest does not match the stored original finding."
+                        )
                 approved_by_repair.setdefault(repair_id, []).append(
                     {
                         "corrected_notebook_id": version["notebook_id"],
@@ -325,20 +346,16 @@ def build_report_data(
                     }
                 )
 
-    original_finding_ids = {
-        finding.get("id")
-        for finding in parsed["analysis"].get("findings", [])
-        if finding.get("id")
-    }
     approved_repair_pairs = {
         (application["corrected_notebook_id"], repair_id)
         for repair_id, applications in approved_by_repair.items()
         for application in applications
     }
+    valid_verified_finding_ids = set(original_finding_ids) | set(ai_approved_repairs)
     for verification in verifications:
         for result in verification.get("findings", []):
             if (
-                result.get("finding_id") not in original_finding_ids
+                result.get("finding_id") not in valid_verified_finding_ids
                 or (
                     verification.get("corrected_notebook_id"),
                     result.get("repair_id"),
@@ -365,6 +382,18 @@ def build_report_data(
                     "An approved corrected notebook and repair manifest are persisted."
                     if approvals
                     else "No persisted approved correction is associated with this proposal. The browser does not persist separate pending/rejected decisions."
+                ),
+            }
+        )
+    for repair_id, repair in ai_approved_repairs.items():
+        approvals = approved_by_repair.get(repair_id, [])
+        repairs.append(
+            {
+                **repair,
+                "approval_state": "approved_and_applied",
+                "approval_records": approvals,
+                "application_note": (
+                    "An approved AI-assisted corrected notebook and repair manifest are persisted."
                 ),
             }
         )
@@ -743,6 +772,7 @@ def render_pdf_report(report: dict[str, Any]) -> bytes:
         ("findings", "Findings and Evidence"),
         ("repair_summary", "Repair Summary"),
         ("experiment_execution_results", "Experiment Execution Results"),
+        ("experiment_history", "Recorded Experiment History"),
         ("repair_verification", "Repair Verification"),
         ("experiment_comparison", "Experiment Comparison"),
         ("available_artifacts", "Available Artifacts"),

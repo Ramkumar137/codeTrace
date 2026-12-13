@@ -1,6 +1,21 @@
 {
+  "ai_agent_evaluation": {
+    "ai_repair_attempts": 7,
+    "ai_repair_correctness_rate": 0.8571,
+    "cases_evaluated": 12,
+    "graceful_fallback_rate": 1.0,
+    "note": "Measured offline against deterministic fallback and simulated external inference failure; does not measure live Hugging Face model accuracy.",
+    "simulated_external_inference_failure_rate": 1.0,
+    "suggestion_relevance_rate": 1.0,
+    "synthetic_offline_eval": true
+  },
   "benchmark": "CodeTrace synthetic leakage fixtures",
-  "fixture_count": 8,
+  "evidence_grounding": {
+    "evidence_grounding_rate": 1.0,
+    "grounded_findings": 13,
+    "total_findings": 13
+  },
+  "fixture_count": 12,
   "fixtures": [
     {
       "baseline_findings": [
@@ -88,6 +103,53 @@
       "enhanced_findings": [],
       "expected_findings": [],
       "name": "date-column-false-positive"
+    },
+    {
+      "baseline_findings": [
+        "preprocessing_fit_before_split"
+      ],
+      "enhanced_findings": [
+        "preprocessing_fit_before_split"
+      ],
+      "expected_findings": [
+        "preprocessing_fit_before_split"
+      ],
+      "name": "fit-then-transform-before-split"
+    },
+    {
+      "baseline_findings": [],
+      "enhanced_findings": [
+        "random_split_for_forecasting",
+        "rolling_window_before_partition",
+        "temporal_ordering_missing_before_split"
+      ],
+      "expected_findings": [
+        "random_split_for_forecasting",
+        "rolling_window_before_partition",
+        "temporal_ordering_missing_before_split"
+      ],
+      "name": "rolling-window-before-split"
+    },
+    {
+      "baseline_findings": [
+        "classification_split_without_stratify_review",
+        "evaluation_on_training_data"
+      ],
+      "enhanced_findings": [
+        "classification_split_without_stratify_review",
+        "evaluation_on_training_data"
+      ],
+      "expected_findings": [
+        "classification_split_without_stratify_review",
+        "evaluation_on_training_data"
+      ],
+      "name": "training-evaluation-flaw"
+    },
+    {
+      "baseline_findings": [],
+      "enhanced_findings": [],
+      "expected_findings": [],
+      "name": "clean-timeseries-split"
     }
   ],
   "methodology": [
@@ -104,25 +166,25 @@
       "false_negative_rate": 0.0,
       "false_positive": 0,
       "false_positive_rate": 0.0,
-      "fixture_count": 8,
-      "label_count": 6,
+      "fixture_count": 12,
+      "label_count": 9,
       "precision": 1.0,
       "recall": 1.0,
-      "true_negative": 40,
-      "true_positive": 8
+      "true_negative": 94,
+      "true_positive": 14
     },
     "rule_based_baseline": {
-      "f1": 0.8571,
-      "false_negative": 2,
-      "false_negative_rate": 0.25,
+      "f1": 0.7826,
+      "false_negative": 5,
+      "false_negative_rate": 0.3571,
       "false_positive": 0,
       "false_positive_rate": 0.0,
-      "fixture_count": 8,
-      "label_count": 6,
+      "fixture_count": 12,
+      "label_count": 9,
       "precision": 1.0,
-      "recall": 0.75,
-      "true_negative": 40,
-      "true_positive": 6
+      "recall": 0.6429,
+      "true_negative": 94,
+      "true_positive": 9
     }
   },
   "repairs_and_verification": {

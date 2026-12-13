@@ -1,206 +1,173 @@
 # CodeTrace
 
-CodeTrace is an evidence-grounded notebook auditing system for machine-learning workflows. It validates uploaded Jupyter notebooks, extracts structural and source-level signals, reconstructs the ML pipeline from static code patterns, flags supported leakage and evaluation risks, and supports reviewable repair proposals and evidence reporting.
+CodeTrace is an evidence-grounded auditing and review environment for machine-learning Jupyter notebooks. It parses uploaded notebooks statically without executing untrusted code, profiles linked CSV datasets, reconstructs a source-linked pipeline dependency graph, detects supported data-leakage and evaluation risks, offers conservative human-approved repairs, runs explicit Docker-isolated paired experiments, verifies corrections independently, exports HTML/PDF/JSON evidence reports, and provides a controlled, evidence-grounded AI Assistant.
 
-This project is intentionally conservative: it does not execute untrusted notebook code during parsing or analysis, and it treats findings as source-linked evidence rather than absolute proof of runtime defects.
+## The real-world problem
 
-## Why this matters
+Data leakage and flawed evaluation protocols frequently inflate reported ML metrics and prevent models from generalizing in production or research settings. Examples include fitting scalers/imputers before train-test splitting, leaving target or post-outcome columns inside feature matrices, evaluating on training data, tuning iteratively on test-set results, splitting time-series randomly, or sharing individuals/entities across training and test partitions.
 
-Data leakage and flawed evaluation are among the most common reasons that ML notebook results look better than they really are. The pattern may be spread across multiple cells, several variable names, and different preprocessing or model-training steps. In practice, reviewers often need help identifying where the issue starts, which operations are connected, and which findings are supported by source evidence versus still uncertain.
-
-CodeTrace helps by giving a structured review workflow around these questions:
-
-- What operations are present in the notebook?
-- How are they connected by variable flow?
-- Which cells or operations are implicated by a potential issue?
-- Is the issue strongly supported or still only a risk signal?
-- Can a deterministic repair be proposed without overwriting the original notebook?
-- What evidence remains after an approved corrected version is generated and compared?
+Because these issues often span multiple notebook cells and variable aliases, teams benefit from a workflow that traces operations to exact cells/lines, keeps findings grounded in evidence rather than guesswork, separates correction proposals from unreviewed auto-rewrites, and verifies fixes empirically.
 
 ## Who benefits
 
-CodeTrace is designed for several audiences:
+- **Data scientists & ML engineers** validating preprocessing order, split hygiene, and feature selection before publishing or deploying models.
+- **ML reviewers & instructors** auditing student or team notebooks without executing untrusted code on their host machine.
+- **Applied researchers** checking temporal forecasting assumptions, entity/group boundaries, and paired experiment comparability.
+- **Audit & compliance reviewers** requiring exportable HTML, PDF, and JSON evidence trails with clear confidence, severity, and limitations.
 
-- Data scientists and ML engineers reviewing notebook workflows before reporting results.
-- Research teams validating whether preprocessing, splitting, and feature selection are appropriately separated.
-- ML reviewers who need source-level evidence without executing untrusted code.
-- Students and educators learning to reason about leakage and evaluation design.
-- Audit and compliance teams that want a traceable, explainable notebook evidence trail.
-
-## What makes CodeTrace different and novel
-
-CodeTrace is not just a notebook linter or a notebook viewer. Its novelty is the combination of:
-
-- static source-grounded notebook analysis rather than blind execution
-- source-linked pipeline reconstruction across ML operations
-- graph-based dependency tracing from recognized variable relations
-- audit findings that include severity, confidence, evidence, and limitations
-- repair proposals that are narrowed to safe, supported patterns only
-- separate corrected-notebook generation that preserves the original upload
-- isolated execution and verification as explicit follow-on steps rather than implicit trust
-
-This approach is different from generic ML notebook tooling because it emphasizes evidence, traceability, and reviewability rather than generating a broad but untrustworthy warning list.
-
-## Comparison with existing approaches
-
-Common existing approaches in this space often focus on one of the following:
-
-- notebook visualization only
-- static linting with generic code-quality checks
-- package-specific model checks without explaining notebook workflow context
-- runtime execution that executes untrusted code automatically
-- report generation without a rigorous source evidence trail
-
-CodeTrace differs by combining these elements in a bounded, review-first workflow:
-
-- It parses notebooks safely and stays static during review.
-- It reconstructs an ML pipeline as a graph of operations and dependencies.
-- It associates suspected issues with actual source references and variables.
-- It avoids claiming a runtime defect when only static source evidence is available.
-- It keeps repair generation limited to patterns that can be validated conservatively.
-- It separates original, corrected, and execution artifacts so the evidence remains inspectable.
-
-## Architecture overview
-
-```mermaid
-flowchart LR
-    A[Notebook upload / validation] --> B[Static source analysis]
-    B --> C[Operation extraction]
-    C --> D[Pipeline graph reconstruction]
-    D --> E[Leakage & evaluation audit]
-    E --> F[Evidence-backed findings]
-    F --> G[Repair classification]
-    G --> H[Approved corrected notebook]
-    B --> I[Dataset analysis / overlap checks]
-    H --> J[Explicit isolated execution]
-    J --> K[Verification and comparison]
-    K --> L[Evidence report + downloads]
-
-    M[Frontend UI] --> A
-    M --> E
-    M --> G
-    M --> J
-    M --> L
-```
-
-The frontend remains lightweight and static, while the FastAPI backend handles notebook validation, source analysis, graph assembly, detection, repair generation, execution requests, verification, and report artifacts.
-
-## End-to-end workflow
+## Complete application workflow
 
 ```mermaid
 flowchart TD
-    A[Upload notebook] --> B[Validate notebook structure]
-    B --> C[Analyze source code]
-    C --> D[Extract ML operations and variables]
-    D --> E[Build pipeline dependency graph]
-    E --> F[Detect leakage and evaluation risks]
-    F --> G[Review findings and source evidence]
-    G --> H{Repair proposal available?}
-    H -->|Yes| I[Review and approve or reject repair]
-    I --> J[Generate separate corrected notebook]
-    H -->|No| K[Continue with original notebook]
-    J --> L[Optionally run isolated experiment]
-    K --> L
-    L --> M[Verify and compare available evidence]
-    M --> N[Generate evidence report and downloads]
-    C -. Optional separate CSV upload .-> O[Profile dataset or check train/test overlap]
+    A[Upload .ipynb notebook + .csv dataset] --> B[Validate nbformat v4 & profile CSV]
+    B --> C[Static AST analysis & variable lineage]
+    C --> D[Build Pipeline Trace graph]
+    D --> E[Run Leakage & Evaluation Audit]
+    E --> F[Review findings & Proactive AI Recommendations]
+    F --> G{Apply a repair?}
+    G -->|Deterministic or AI-proposed| H[Preview diff & approve/reject]
+    H -->|Approved| I[Generate separate corrected notebook]
+    G -->|Manual| J[Continue with original notebook]
+    I --> K[Explicitly run isolated Docker experiments]
+    J --> K
+    K --> L[Independent Repair Verification & Metric Comparison]
+    L --> M[Export HTML, PDF & JSON Evidence Reports]
 ```
 
-## Current implementation
+## Core workflow modules
 
-The repository currently includes:
+### 1. Notebook analysis & CSV profiling
+- Validates UTF-8 `.ipynb` (`nbformat` v4) files without executing code (`backend/app/services/notebook_parser.py`).
+- Extracts imports, libraries, dataset loading references, ML operations, conditionals (`if`/`while`), and cell metadata (`notebook_analyzer.py`).
+- Jointly profiles the uploaded CSV (`integrated_analysis.py`, `dataset_analyzer.py`) to summarize column types, missingness, duplicate rows, candidate entity identifiers, target distributions, and notebook-to-dataset filename/column linkage without exposing raw row records.
 
-- notebook upload and validation for Jupyter Notebook v4 files
-- source-only static analysis of imports, dataset references, and ML operations
-- cross-cell variable lineage for assignments, aliases, versions, and recognized partition/preprocessing flows
-- pipeline graph generation from recognized operations and variable dependencies
-- supported leakage and evaluation audit rules for notebook source patterns
-- objective-aware temporal risk checks and CSV train/test row, identifier, and group overlap checks
-- SQLite-backed experiment-history records and repeated test-selection analysis
-- narrow deterministic repair proposals where the pattern is safe and supported
-- corrected notebook generation that preserves the original upload
-- isolated execution support and verification/comparison logic
-- evidence report generation in HTML, PDF, and JSON formats
-- a synthetic leakage benchmark with JSON results and a readable report
+### 2. Pipeline Tracing
+- Reconstructs a directed static dependency graph (`pipeline_trace.py`) from extracted operations (`dataset_loading`, `data_cleaning`, `missing_value_handling`, `data_encoding`, `data_scaling`, `feature_engineering`, `feature_selection`, `train_test_split`, `model_initialization`, `model_training`, `prediction`, `model_evaluation`, and `sklearn` Pipeline/ColumnTransformer compositions).
+- Tracks top-level cross-cell assignments, aliases, and split partitions (`variable_lineage.py`).
+- Links findings directly to source cells, lines, and graph nodes while marking unresolved variable inputs conservatively.
 
-## Project architecture
+### 3. Leakage & Evaluation Audit
+Deterministic source-level rules (`detection_engine.py`, `audit_analyzer.py`, `temporal_analyzer.py`, `dataset_overlap.py`, `experiment_tracker.py`) detect and classify patterns with separate `severity`, `confidence`, `evidence`, `recommendation`, and `limitations`:
+- **Preprocessing leakage**: learned transformers (`StandardScaler`, `SimpleImputer`, `TfidfVectorizer`, etc.) fitted before splitting (`fit_transform` or `fit` -> `transform`) flowing into later splits.
+- **Target leakage**: target column included in feature selection (`target_column_in_features`), target variable feeding derived features (`target_variable_in_features`), and low-confidence post-outcome feature name heuristics.
+- **Test-set contamination & evaluation flaws**: model fitting on test-named variables (`test_data_used_for_fit`), evaluation on training-named variables (`evaluation_on_training_data`), test metrics driving conditional model selection (`test_metric_used_for_model_selection`), repeated test-set selection across persisted experiment history, and unstratified classifier splits.
+- **Temporal leakage**: objective- and context-aware checks for random `train_test_split`, missing chronological ordering, negative future shifts (`shift(-k)`), centered rolling windows (`center=True`), rolling windows before partition, and `KFold`/`GroupKFold` under forecasting objectives.
+- **Train/test overlap**: in-memory comparison of explicitly uploaded train/test CSVs (`POST /api/datasets/overlap`) checking exact-row duplicates and configured identifier/group overlap without retaining raw row values.
 
-### Frontend
-The frontend is a static HTML, CSS, and JavaScript application. It keeps the existing light CodeTrace theme and exposes notebook upload, overview, pipeline trace, audit review, repair center, experiments, verification, and report views.
+### 4. Repair Center
+- Classifies every finding as `automatically_repairable`, `requires_manual_intervention`, or `not_repairable_with_available_evidence` (`repair_engine.py`).
+- Deterministic templates rewrite only narrow, unambiguous patterns (e.g., splitting raw features before fitting a scaler, or removing a literal target column when safe).
+- **Zero silent overwrites**: approved repairs generate a separate `*-repaired.ipynb` file in SQLite (`ExecutionStore`), preserving the original upload untouched.
+- AI-assisted repair proposals pass through the same syntax (`ast`, `compile`), `nbformat` v4 validation, cell-scope, and static re-analysis gates (`validate_ai_cell_changes`, `generate_ai_corrected_notebook`).
 
-### Backend
-The backend is a FastAPI application in `backend/app/main.py` and it exposes notebook, dataset, repair, execution, verification, and report endpoints.
+### 5. Isolated Experiments
+- Notebook execution runs **only when explicitly requested** via **Experiments** (`execution_manager.py`, `docker_runner.py`).
+- Runs inside isolated containers (`codetrace-notebook-runner:1.0.0`, `backend/execution/Dockerfile` + `runner.py`) with `--network none`, non-root user `10001:10001`, read-only root filesystem, capability drops, bounded `/tmp` tmpfs, CPU/memory/process/output limits, and per-run timeouts.
+- Only datasets explicitly attached by the user are mounted into `/input`; CodeTrace never falls back to running notebook code on the API host.
+- Supports single runs, paired original/corrected runs, cancellation, SHA-256 artifact checksums, and explicit experiment-history tracking.
 
-### Core services 
-### ``backend/app/services/``
-- `notebook_parser.py` — validates notebook structure and extracts cell metadata
-- `notebook_analyzer.py` — extracts imports, dataset references, operations, and findings
-- `variable_lineage.py` — tracks top-level variable versions, aliases, parent variables, and source references across cells
-- `temporal_analyzer.py` — flags temporal workflow patterns when the objective or notebook context supports review
-- `pipeline_trace.py` — builds the static dependency graph
-- `detection_engine.py` — supports source-based evaluation and leakage checks
-- `repair_engine.py` — generates narrow deterministic repair proposals
-- `dataset_analyzer.py` — profiles CSV inputs without exposing row values
-- `dataset_overlap.py` — compares explicitly uploaded train/test datasets and configured entity/group columns
-- `experiment_tracker.py` — fingerprints dataset versions and analyzes explicitly recorded experiment history
-- `benchmark_evaluator.py` — measures the existing rule-based detector against the enhanced analyzer on synthetic fixtures
-- `execution_manager.py` and `backend/app/services/docker_runner.py` — isolate notebook execution
-- `verification_engine.py` — compares original and corrected execution artifacts
-- `report_service.py` — builds evidence snapshots and exports
+### 6. Repair Verification
+- Independently inspects the original finding, approved cell edits, re-analyzed corrected notebook, original execution record, and corrected execution record (`verification_engine.py`).
+- Reports explicit normalized verdicts: `verified`, `partially_verified`, `inconclusive`, or `failed` (alongside compatible legacy statuses).
+- Keeps model metric comparison separate from repair verification, withholding deltas unless datasets, split configuration, models, random seeds, Python/package versions, and completed run statuses are comparable.
+- **Never treats a passing execution alone as proof that leakage is removed.**
 
-## Research features, APIs, and limitations
+### 7. Evidence Reports
+- Generates immutable point-in-time audit snapshots in **HTML**, **PDF** (ReportLab), and **JSON** (`report_service.py`), including redaction of common credential patterns (`api_key`, `Bearer`, `sk-...`, etc.).
+- Unexecuted or unverified sections are explicitly marked `not_performed` rather than fabricated.
 
-Notebook findings include rule ID, category, severity, confidence, explanation, source references, affected variables, impact, a suggested correction, and a human-review indicator. Confidence is separate from severity. Findings remain static-source evidence and are not proof that runtime data actually followed the inferred path.
+### 8. CodeTrace AI Agent
+Integrated directly across all existing workspace sections (`backend/app/agents/`: `notebook_context_builder.py`, `agent_tools.py`, `ai_provider.py`, `ai_agent.py`, plus `backend/app/api/agent.py`):
+- **Context Builder**: retrieves only task-relevant notebook cells, subgraph nodes/edges, findings, integrated dataset summaries, repairs, executions, and verification records, with secret redaction applied before any external call.
+- **Controlled Tools (`CodeTraceToolset`)**: reuses existing parser, trace, detector, repair validator, execution store, and verification records rather than duplicating core engines.
+- **Inference & Fallback**: configurable Hugging Face / OpenAI-compatible instruction model (`Qwen/Qwen2.5-Coder-7B-Instruct` default) with strict timeout, per-notebook rate limit, explicit user opt-in (`allow_external_inference`), JSON schema validation, hallucination filtering (verifying cell indices, finding IDs, and node IDs against actual stored records), and automatic local deterministic fallback if the provider is unconfigured, disabled, timed out, or returns malformed output.
+- **Safety**: AI repair proposals always require human approval (`pending_approval` -> `approved` / `rejected`), run Repair Center validation gates before generation, never auto-execute generated code, and never claim a repair is verified before `verification_engine.py` confirms it.
 
-The current analysis supports:
+## Technology architecture
 
-- **Variable lineage:** source-order tracking for recognized top-level assignments, aliases, reassignment versions, and selected preprocessing/split relationships. Branches, dynamic code, mutation through shared references, and runtime execution order are not modeled.
-- **Temporal review:** random splitting and ordering, selected shift/rolling and cross-validation patterns are flagged when forecasting is explicit or source context is suggestive. A date column alone is not enough. Timestamp meaning, chronology, and the prediction horizon need human confirmation.
-- **Entity/group overlap:** exact-row checks and explicit identifier/group column comparisons are available for two uploaded CSVs. Candidate ID-like columns are suggestions only; group semantics must be confirmed. Reports avoid returning raw overlapping identifiers.
-- **Experiment history:** records are persisted with a dataset fingerprint and model/metric/selection metadata. A repeated test-selection warning requires at least two recorded test-data decisions for the same fingerprint. A notebook snapshot or a single final evaluation cannot establish repeated tuning.
-- **Repair verification:** the original finding, approved source edits, corrected analysis, and execution evidence are checked independently. `verification_status_normalized` uses `verified`, `partially_verified`, `inconclusive`, or `failed`; the legacy `verification_status` field remains for compatibility. Successful execution alone is not evidence that leakage is absent.
+- **Frontend**: Static HTML5, CSS3, and vanilla JavaScript (`frontend/`)
+- **Backend**: Python 3.12 + FastAPI modular routers (`backend/app/api/`) and domain services (`backend/app/services/`)
+- **Persistence**: SQLite (`~/.codetrace/executions.sqlite3` or `$CODETRACE_DATA_DIR/executions.sqlite3`)
+- **Analysis & Parsing**: `nbformat`, Python `ast`
+- **Reporting**: ReportLab (PDF), self-contained HTML/JSON
+- **AI Inference**: `httpx` async client for Hugging Face Inference/Router API + local deterministic evidence fallback
+- **Isolation**: Docker CLI (`backend/execution/Dockerfile`)
 
-The experiment-history routes require the notebook's access token in the `Authorization` header:
+## Repository structure
 
-- `POST /api/notebooks/{notebook_id}/experiment-history` records one experiment. Supply `dataset_ids` for associated uploaded datasets or a `dataset_version` label, along with model name, hyperparameters, training/validation/test references, metric, value, and selection decision. The response includes the record, current history, and findings.
-- `GET /api/notebooks/{notebook_id}/experiment-history` returns the notebook's records and history analysis.
+```text
+codeTrace/
+├── backend/
+│   ├── app/
+│   │   ├── agents/              # AI Agent package (ai_agent, ai_provider, agent_tools, notebook_context_builder)
+│   │   ├── api/                 # Modular FastAPI routers (health, notebooks, pipeline, audit, repairs, executions, experiments, verifications, reports, datasets, agent)
+│   │   ├── models/              # Pydantic request/response schemas
+│   │   ├── services/            # Static analysis, lineage, trace, detection, repair, Docker runner, verification, report, benchmark services
+│   │   └── main.py              # FastAPI app entrypoint & router registration
+│   └── execution/               # Isolated Docker runner Dockerfile & nbclient runner
+├── frontend/
+│   ├── css/style.css            # Light-theme CodeTrace UI stylesheet
+│   ├── js/app.js                # Workspace navigation, SVG graph, interactive tools & AI assistant integration
+│   └── index.html               # Single-page CodeTrace application shell
+├── data/sample_datasets/        # Synthetic medical demo datasets & notebooks
+├── testing/                     # Manual sample notebooks & split scripts
+├── tests/
+│   ├── fixtures/leakage_notebooks/  # 12 synthetic benchmark fixtures + manifest
+│   └── test_*.py                # Automated pytest test suites
+├── benchmark-results/           # Benchmark JSON & Markdown outputs
+├── .env.example                 # Safe environment variable template
+├── requirements.txt             # Pinned Python dependencies
+├── setup.md                     # Installation & execution guide
+├── completion.md                # Implemented functionality & test status record
+└── README.md                    # Complete project documentation
+```
 
-## Synthetic benchmark
+## API overview
 
-Fixtures in `tests/fixtures/leakage_notebooks/` are synthetic. Run the evaluator from the repository root:
+| Area | Endpoints |
+| :--- | :--- |
+| Health | `GET /`, `GET /api/health` |
+| Notebooks | `POST /api/notebooks/upload`, `POST /api/analyze-integrated`, `POST /api/notebooks/parse`, `GET /api/notebooks/{id}/versions/{vid}/analysis` |
+| Process APIs | `POST /api/pipeline/trace`, `POST /api/audit/detect` |
+| Datasets | `POST /api/datasets/analyze`, `POST /api/datasets/overlap`, `POST /api/notebooks/{id}/datasets`, `GET /api/notebooks/{id}/datasets` |
+| Repairs | `POST /api/notebooks/repairs/generate`, `POST /api/repairs/generate` |
+| Executions | `POST /api/notebooks/{id}/executions`, `GET /api/executions/{eid}`, `GET /api/notebooks/{id}/executions`, `POST /api/executions/{eid}/cancel`, `POST /api/notebooks/{id}/paired-experiments`, `GET /api/notebooks/{id}/paired-experiments/{pid}` |
+| Experiments | `POST /api/notebooks/{id}/experiment-history`, `GET /api/notebooks/{id}/experiment-history` |
+| Verification | `POST /api/notebooks/{id}/verifications`, `GET /api/notebooks/{id}/verifications`, `GET /api/verifications/{vid}` |
+| Reports & Artifacts | `POST /api/notebooks/{id}/reports`, `GET /api/notebooks/{id}/reports`, `GET /api/reports/{rid}/{html,pdf,json}`, `GET /api/notebooks/{id}/artifacts` |
+| AI Agent | `GET /api/notebooks/{id}/agent/status`, `POST /api/notebooks/{id}/agent/ask`, `POST /api/notebooks/{id}/agent/proactive`, `POST /api/notebooks/{id}/agent/propose-repair`, `POST /api/notebooks/{id}/agent/proposals/{pid}/decide` |
+
+All notebook-scoped routes enforce capability bearer-token authorization (`Authorization: Bearer <access_token>`) validated with constant-time hash comparison.
+
+## Installation, running & testing
+
+See [setup.md](setup.md) for step-by-step setup instructions, or run:
 
 ```powershell
-python -m backend.app.services.benchmark_evaluator --output-dir benchmark-results
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+.\venv\Scripts\uvicorn.exe backend.app.main:app --reload
+python -m http.server 5500 --directory frontend
 ```
 
-This writes `benchmark_results.json` and `benchmark_report.md`. The reported precision/recall/F1 and error rates are fixture-set metrics, not estimates of real-world performance. Repair success measures removal of a targeted static rule and does not execute notebooks. The verification metric is deliberately limited to checking that missing runtime evidence yields an inconclusive result; it is not overall verification accuracy.
+Run tests and synthetic benchmark:
 
-## Docker execution security and packages
+```powershell
+.\venv\Scripts\pytest.exe tests -q
+.\venv\Scripts\python.exe -m backend.app.services.benchmark_evaluator --output-dir benchmark-results
+```
 
-Execution is explicit and uses the versioned `codetrace-notebook-runner:1.0.0` image by default. The runner disables networking, uses a non-root account, a read-only container filesystem with a bounded writable temporary area, drops Linux capabilities, and applies CPU, memory, process, output, and timeout limits. The application stores a SHA-256 checksum for collected notebook artifacts.
+## Security considerations
 
-The runner does not install arbitrary per-notebook packages or enable network access. To add packages, build a reviewed custom runner image from `backend/execution/Dockerfile`, pin every package to an exact version (and preferably pin the base image by digest in controlled deployments), rebuild and scan the image, then configure `CODETRACE_EXECUTION_IMAGE` to that fixed tag or digest. Do not mount package caches or enable network access to make installs work at notebook runtime.
+- Static analysis never runs `exec`, `eval`, or notebook cells during upload or parsing.
+- Notebook-referenced file paths and URLs are parsed as AST text only and never accessed by the backend.
+- Isolated execution requires Docker with `--network none`, non-root user, read-only rootfs, dropped capabilities, and explicit user-attached datasets.
+- AI tokens stay strictly server-side in environment variables; notebook context is secret-redacted and gated behind explicit user opt-in before external transmission.
 
-## Key workflow principles
+## Known limitations
 
-- Static analysis first; no notebook execution during upload or parser review.
-- Source-linked evidence instead of silent assumptions.
-- Separate original and corrected artifacts.
-- Reviewable repair proposals rather than automatic rewrite of notebook code.
-- Explicit verification after execution, not inference from a passing run alone.
-
-## Safety and limitations
-
-The project is intentionally conservative. It does not claim to be a complete runtime leakage detector, and it does not treat a green graph or a passing repair as proof of safety.
-
-Current limitations include:
-
-- source-only inference, not full runtime tracing
-- deterministic repair proposals only for narrowly supported patterns
-- ambiguous or context-dependent findings require manual review
-- execution verification is only as strong as the captured evidence and comparable conditions
-
-
-## Summary
-
-CodeTrace is designed as an evidence-first review environment for ML notebooks. Its value is not in pretending to know everything about a notebook from a single static pass, but in providing a transparent, source-linked, reviewable workflow that gives teams structured evidence and safe, bounded actions to take next.
+- **Static analysis scope**: Variable lineage models recognized top-level assignments in notebook source order; control flow branches, dynamic code execution, shared-object mutation, and runtime row values are outside static reach.
+- **Synthetic benchmark scope**: The 12-case fixture suite in `tests/fixtures/leakage_notebooks/` measures rule and offline-fallback behavior on synthetic examples; it is not an estimate of real-world leakage prevalence or live external LLM accuracy.
+- **Repair scope**: Automated deterministic repairs cover narrow, unambiguous patterns; complex or design-dependent issues (e.g., entity overlap or target-derived features without clear structure) require human review and manual or carefully approved AI-assisted edits.
+- **Verification scope**: Verification checks the specific approved repair and comparability conditions; it is not proof of overall model validity.

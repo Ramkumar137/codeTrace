@@ -109,6 +109,17 @@
             <p id="integrated-analysis-details" class="card-note"></p>
             <ul id="integrated-analysis-findings" class="finding-list"></ul>
           </section>
+          <section class="workspace-card ai-proactive-card" id="ai-proactive-card" aria-labelledby="ai-proactive-heading">
+            <div class="ai-section-header">
+              <div class="ai-title-group">
+                <h2 id="ai-proactive-heading">Proactive AI recommendations</h2>
+                <span class="experiment-badge" id="ai-proactive-count">0 items</span>
+              </div>
+              <button class="btn-secondary" id="ai-refresh-proactive" type="button">Refresh recommendations</button>
+            </div>
+            <p id="ai-proactive-status" class="card-note ai-status-note" role="status" aria-live="polite">Analyzing findings and pipeline context for prioritized recommendations…</p>
+            <ul id="ai-proactive-list" class="finding-list"></ul>
+          </section>
           <h2 class="summary-subheading">Explore notebook</h2>
           <nav class="summary-feature-nav" aria-label="Explore notebook sections">
             <a class="feature-link" href="#overview">Overview</a>
@@ -206,6 +217,7 @@
             <button class="text-button graph-control" id="graph-fit" type="button">Fit graph</button>
             <button class="text-button graph-control" id="graph-reset" type="button">Reset position</button>
             <button class="text-button graph-control" id="graph-highlight-findings" type="button" aria-pressed="false">Highlight finding paths</button>
+            <button class="graph-control ai-trigger-btn" id="ai-explain-pipeline" type="button">Ask AI to explain pipeline</button>
           </div>
           <div class="graph-filters">
             <fieldset>
@@ -242,7 +254,10 @@
                   <dt>Associated findings</dt><dd id="graph-node-findings"></dd>
                 </dl>
                 <pre id="graph-node-source" class="graph-source"></pre>
-                <button class="text-button" id="graph-inspect-source" type="button">Open source cell</button>
+                <div class="finding-actions">
+                  <button class="finding-select" id="graph-inspect-source" type="button">Open source cell</button>
+                  <button class="finding-select ai-trigger-btn" id="ai-explain-pipeline-node" type="button">Ask AI about operation</button>
+                </div>
               </section>
               <section id="graph-edge-details" class="hidden">
                 <h3>Dependency details</h3>
@@ -338,15 +353,28 @@
             <button class="btn" id="download-repaired-notebook" type="button" disabled>Generate corrected notebook</button>
             <p class="upload-message hidden" id="repair-download-message" role="status" aria-live="polite"></p>
           </div>
+          <section class="workspace-card ai-repair-panel hidden" id="ai-repair-panel" aria-labelledby="ai-repair-heading">
+            <div class="ai-section-header">
+              <div class="ai-title-group">
+                <h3 id="ai-repair-heading">AI-assisted repair proposal</h3>
+                <span class="experiment-badge">Approval required</span>
+              </div>
+              <button class="btn-secondary" id="ai-repair-dismiss" type="button">Dismiss</button>
+            </div>
+            <p id="ai-repair-status" class="graph-status" role="status" aria-live="polite"></p>
+            <div id="ai-repair-content" class="ai-repair-content"></div>
+          </section>
           <p class="caveat-note">Python syntax and structural validation do not prove semantic correctness. Experiment execution is separate; repair verification is available only after explicit original and corrected runs.</p>
         </section>
 
         <section class="workspace-section workspace-page hidden" id="execution-section" data-workspace-page="execution" aria-labelledby="execution-heading">
           <h2 id="execution-heading">Isolated Experiments</h2>
-          <p class="section-description">Execution starts only when you request it. Original and approved corrected notebooks run in separate, offline Docker containers; only datasets explicitly attached here are provided.</p>
+          <p class="section-description">Execution starts only when you request it. Original and approved corrected notebooks run in separate, offline Docker containers; selected CSV files are mounted into the container working directory (for example <code class="ai-inline-code">pd.read_csv("diabetes.csv")</code>).</p>
           <p class="caveat-note">Notebook code is untrusted. Docker and the CodeTrace runner image must be available. CodeTrace never falls back to running notebook code on the API host.</p>
+          <p id="execution-env-status" class="graph-status loading" role="status" aria-live="polite">Checking isolated execution runner availability…</p>
           <form id="execution-dataset-form" class="workspace-card execution-card">
             <h3>Associate a dataset</h3>
+            <p class="card-note">The CSV uploaded with your notebook is pre-attached below when available. Add any extra test or reference CSVs your notebook reads.</p>
             <label class="upload-label" for="execution-dataset-file">CSV dataset</label>
             <input class="upload-input" id="execution-dataset-file" type="file" accept=".csv,text/csv">
             <button class="btn" id="execution-dataset-btn" type="submit">Add dataset for execution</button>
@@ -361,9 +389,11 @@
             </select>
             <label class="upload-label" for="execution-dataset-select">Associated datasets</label>
             <select id="execution-dataset-select" class="graph-filter-select" multiple size="4" aria-describedby="execution-dataset-hint"></select>
-            <p class="card-note" id="execution-dataset-hint">Use Ctrl or Command to select only the datasets this experiment needs. An empty selection provides no dataset files.</p>
-            <button class="btn" id="start-execution-btn" type="submit">Start execution</button>
-            <button class="text-button hidden" id="cancel-execution-btn" type="button">Cancel execution</button>
+            <p class="card-note" id="execution-dataset-hint">Selected CSVs are copied into the container working directory as their filename. Use Ctrl or Command to select or deselect multiple files.</p>
+            <div class="ai-inline-actions">
+              <button class="btn" id="start-execution-btn" type="submit">Start execution</button>
+              <button class="btn-secondary hidden" id="cancel-execution-btn" type="button">Cancel execution</button>
+            </div>
             <p id="execution-status" class="graph-status" role="status" aria-live="polite"></p>
             <div id="execution-result" class="hidden">
               <dl class="execution-metadata">
@@ -375,7 +405,10 @@
                 <dt>Failed cell</dt><dd id="execution-failed-cell"></dd>
               </dl>
               <p id="execution-error" class="empty-state hidden" role="alert"></p>
-              <button class="text-button hidden" id="download-executed-notebook" type="button">Download executed notebook</button>
+              <div class="ai-inline-actions">
+                <button class="btn-secondary hidden" id="download-executed-notebook" type="button">Download executed notebook</button>
+                <button class="btn-secondary ai-trigger-btn" id="ai-explain-execution" type="button">Ask AI to explain run</button>
+              </div>
               <h3>Cell outputs</h3>
               <div id="execution-outputs" class="execution-outputs"></div>
               <details>
@@ -386,12 +419,12 @@
           </form>
           <section class="workspace-card execution-card" aria-labelledby="history-heading">
             <h3 id="history-heading">Record experiment history</h3>
-            <p class="card-note">Record test or validation decisions as they happen. Repeated test-driven selection is flagged only when multiple history entries support it.</p>
-            <form id="experiment-history-form">
+            <p class="card-note">Record manual or offline validation/test decisions as they happen (does not require Docker). Repeated test-driven selection is flagged only when multiple history entries support it.</p>
+            <form id="experiment-history-form" class="experiment-history-form">
               <label class="upload-label" for="history-dataset-version">Dataset version label</label>
               <input id="history-dataset-version" name="dataset_version" type="text" maxlength="200" required placeholder="e.g. cohort-v2">
               <label class="upload-label" for="history-model-name">Model name</label>
-              <input id="history-model-name" name="model_name" type="text" maxlength="200" required>
+              <input id="history-model-name" name="model_name" type="text" maxlength="200" required placeholder="e.g. LogisticRegression">
               <label class="upload-label" for="history-hyperparameters">Hyperparameters (JSON)</label>
               <textarea id="history-hyperparameters" name="hyperparameters" rows="3">{}</textarea>
               <label class="upload-label" for="history-training-ref">Training data reference</label>
@@ -403,7 +436,7 @@
               <label class="upload-label" for="history-metric">Evaluation metric and value</label>
               <div class="overlap-identifier-fields">
                 <input id="history-metric" name="evaluation_metric" type="text" maxlength="100" required placeholder="accuracy">
-                <input id="history-metric-value" name="metric_value" type="number" step="any" required>
+                <input id="history-metric-value" name="metric_value" type="number" step="any" required placeholder="0.85">
               </div>
               <label class="upload-label" for="history-decision">Model-selection decision</label>
               <select id="history-decision" name="model_selection_decision">
@@ -415,8 +448,10 @@
                 <option value="candidate">Candidate, no selection decision</option>
                 <option value="not_used_for_selection">Not used for model selection</option>
               </select>
-              <button class="btn" type="submit">Save experiment record</button>
-              <button class="text-button" id="load-experiment-history" type="button">Load saved history</button>
+              <div class="ai-inline-actions">
+                <button class="btn" type="submit">Save experiment record</button>
+                <button class="btn-secondary" id="load-experiment-history" type="button">Load saved history</button>
+              </div>
             </form>
             <p id="experiment-history-status" class="graph-status" role="status" aria-live="polite"></p>
             <ul id="experiment-history-findings" class="finding-list"></ul>
@@ -424,7 +459,7 @@
           </section>
           <section class="workspace-card paired-launch-card" aria-labelledby="paired-launch-heading">
             <h3 id="paired-launch-heading">Run a paired experiment</h3>
-            <p class="card-note">After approving a correction, run the original and corrected versions with the same explicitly selected dataset files. Both runs remain separate Docker executions.</p>
+            <p class="card-note">Requires both an approved corrected notebook from Repair Center and at least one selected dataset above. Both versions run in separate Docker executions with identical inputs.</p>
             <button class="btn" id="start-paired-experiment" type="button" disabled>Start original + corrected runs</button>
             <p class="graph-status" id="paired-experiment-launch-status" role="status" aria-live="polite"></p>
           </section>
@@ -436,7 +471,10 @@
           <section class="workspace-card paired-results-card" aria-labelledby="paired-results-heading">
             <h3 id="paired-results-heading">Paired experiment results</h3>
             <p class="card-note">Review both execution records, actual captured metrics, the comparison decision, and the separate repair-verification evidence.</p>
-            <button class="btn" id="load-paired-experiments" type="button">Load saved paired experiments</button>
+            <div class="ai-inline-actions">
+              <button class="btn" id="load-paired-experiments" type="button">Load saved paired experiments</button>
+              <button class="btn-secondary ai-trigger-btn" id="ai-compare-experiments" type="button">Ask AI to compare results</button>
+            </div>
             <ul id="paired-experiment-list" class="compact-list"></ul>
             <p id="paired-experiment-status" class="graph-status" role="status" aria-live="polite"></p>
             <div id="paired-experiment-results" class="paired-experiment-results" aria-live="polite"></div>
@@ -486,6 +524,77 @@
           </section>
           <p class="caveat-note">Static findings remain source-based inferences. Execution, verification, and comparison sections are explicitly marked unavailable when no corresponding saved records exist.</p>
         </section>
+
+        <div class="ai-chat-widget" id="ai-chat-widget" aria-label="CodeTrace AI Chatbot">
+          <button
+            type="button"
+            class="ai-chat-launcher"
+            id="ai-chat-launcher"
+            aria-expanded="false"
+            aria-controls="ai-assistant-panel"
+          >
+            <svg class="ai-chat-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+              <path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2zm3 6a1.25 1.25 0 1 0 0 2.5A1.25 1.25 0 0 0 7 10zm5 0a1.25 1.25 0 1 0 0 2.5A1.25 1.25 0 0 0 12 10zm5 0a1.25 1.25 0 1 0 0 2.5A1.25 1.25 0 0 0 17 10z"/>
+            </svg>
+            <span class="ai-chat-launcher-text">AI Assistant</span>
+            <span class="ai-chat-launcher-dot hidden" id="ai-launcher-dot" aria-hidden="true"></span>
+          </button>
+
+          <section
+            class="ai-assistant-panel ai-chat-popover hidden"
+            id="ai-assistant-panel"
+            aria-labelledby="ai-assistant-heading"
+          >
+            <header class="ai-chat-header">
+              <div class="ai-chat-title-block">
+                <div class="ai-title-group">
+                  <h2 id="ai-assistant-heading">CodeTrace AI</h2>
+                  <span class="ai-chat-badge" id="ai-provider-badge">Local mode</span>
+                </div>
+                <p class="ai-chat-subtitle">Evidence-grounded notebook assistant</p>
+              </div>
+              <div class="ai-chat-header-controls">
+                <button class="ai-icon-btn" id="ai-clear-chat" type="button" title="Clear conversation" aria-label="Clear conversation">Clear</button>
+                <button class="ai-icon-btn" id="ai-toggle-panel" type="button" aria-expanded="false" aria-controls="ai-assistant-body" aria-label="Minimize AI Assistant" title="Minimize">✕</button>
+              </div>
+            </header>
+
+            <div id="ai-assistant-body" class="ai-assistant-body">
+              <div class="ai-chat-messages" id="ai-chat-messages">
+                <div class="ai-chat-welcome" id="ai-chat-welcome">
+                  <p>Ask about this notebook’s pipeline, audit findings, repair diffs, or experiment results. Pick a suggested prompt or ask a question below.</p>
+                </div>
+                <div id="ai-chat-history" class="ai-chat-history"></div>
+                <div id="ai-answer-container" class="ai-answer-container hidden" aria-live="polite"></div>
+                <p id="ai-status" class="graph-status hidden" role="status" aria-live="polite"></p>
+              </div>
+
+              <div class="ai-chat-footer">
+                <div class="ai-quick-prompts-wrap">
+                  <span class="ai-prompts-label">Suggested for this page</span>
+                  <div class="ai-quick-prompts" id="ai-quick-prompts" aria-label="Suggested assistant questions"></div>
+                </div>
+                <label class="ai-external-consent">
+                  <input type="checkbox" id="ai-allow-external" />
+                  <span>Allow external AI inference when configured</span>
+                </label>
+                <form id="ai-ask-form" class="ai-ask-form">
+                  <label class="sr-only" for="ai-question-input">Ask about this notebook</label>
+                  <div class="ai-input-row">
+                    <input
+                      id="ai-question-input"
+                      type="text"
+                      maxlength="2000"
+                      placeholder="Ask about findings, pipeline, or runs…"
+                      required
+                    />
+                    <button class="btn ai-send-btn" id="ai-ask-btn" type="submit">Send</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </section>
+        </div>
       </section>
     </div>
 

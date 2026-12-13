@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from backend.app.api.agent import router as agent_router
 from backend.app.api.audit import router as audit_router
 from backend.app.api.datasets import router as datasets_router
 from backend.app.api.executions import router as executions_router
@@ -24,6 +25,7 @@ all_routers = [
     verifications_router,
     reports_router,
     datasets_router,
+    agent_router,
 ]
 
 
@@ -34,6 +36,7 @@ def register_api_routers(app: FastAPI) -> None:
 
 
 __all__ = [
+    "agent_router",
     "all_routers",
     "audit_router",
     "datasets_router",

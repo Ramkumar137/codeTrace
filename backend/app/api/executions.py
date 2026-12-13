@@ -24,6 +24,27 @@ from backend.app.services.verification_engine import build_verification
 router = APIRouter(tags=["executions"])
 
 
+@router.get("/api/executions/environment")
+async def get_execution_environment():
+    """Report isolated runner availability and sandbox resource limits."""
+    runner = get_execution_manager().runner
+    available = await runner.is_available()
+    environment = getattr(runner, "environment", {})
+    image = getattr(runner, "image", None) or environment.get(
+        "image", "codetrace-notebook-runner:1.0.0"
+    )
+    return {
+        "available": available,
+        "image": image,
+        "environment": environment,
+        "message": (
+            f"Isolated runner ready ({image})."
+            if available
+            else f"Isolated execution unavailable: start Docker and build {image}."
+        ),
+    }
+
+
 @router.post(
     "/api/notebooks/{notebook_id}/executions",
     response_model=ExecutionStatusResponse,

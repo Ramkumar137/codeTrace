@@ -50,6 +50,34 @@
       "name": "date-column-false-positive",
       "notebook": "date_column_false_positive.ipynb",
       "expected_findings": []
+    },
+    {
+      "name": "fit-then-transform-before-split",
+      "notebook": "fit_then_transform_before_split.ipynb",
+      "expected_findings": ["preprocessing_fit_before_split"]
+    },
+    {
+      "name": "rolling-window-before-split",
+      "notebook": "rolling_window_before_split.ipynb",
+      "expected_findings": [
+        "rolling_window_before_partition",
+        "random_split_for_forecasting",
+        "temporal_ordering_missing_before_split"
+      ],
+      "research_objective": "forecasting"
+    },
+    {
+      "name": "training-evaluation-flaw",
+      "notebook": "training_evaluation_flaw.ipynb",
+      "expected_findings": [
+        "evaluation_on_training_data",
+        "classification_split_without_stratify_review"
+      ]
+    },
+    {
+      "name": "clean-timeseries-split",
+      "notebook": "clean_timeseries_split.ipynb",
+      "expected_findings": []
     }
   ]
 }

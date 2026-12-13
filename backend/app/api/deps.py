@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from fastapi import HTTPException, UploadFile
 
+from backend.app.agents.ai_agent import CodeTraceAgent
 from backend.app.services.execution_manager import ExecutionManager
 from backend.app.services.execution_store import ExecutionStore
 
@@ -34,6 +35,10 @@ def get_execution_store() -> ExecutionStore:
 def get_execution_manager() -> ExecutionManager:
     import backend.app.main as main
     return main._get_execution_manager()
+
+
+def get_ai_agent() -> CodeTraceAgent:
+    return CodeTraceAgent(get_execution_store())
 
 
 def get_max_upload_size_bytes() -> int:

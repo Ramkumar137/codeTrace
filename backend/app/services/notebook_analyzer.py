@@ -38,15 +38,29 @@ DATASET_READERS = {
     "read_pickle", "read_feather", "read_sql", "load",
 }
 PREPROCESSOR_TYPES = {
-    "StandardScaler", "MinMaxScaler", "RobustScaler", "OneHotEncoder",
-    "LabelEncoder", "OrdinalEncoder", "SimpleImputer", "ColumnTransformer",
+    "StandardScaler", "MinMaxScaler", "RobustScaler", "MaxAbsScaler",
+    "OneHotEncoder", "LabelEncoder", "OrdinalEncoder", "TargetEncoder",
+    "SimpleImputer", "KNNImputer", "IterativeImputer", "ColumnTransformer",
     "Pipeline", "SelectKBest", "SelectFromModel", "RFE", "VarianceThreshold",
     "PCA", "TruncatedSVD", "KBinsDiscretizer", "SelectPercentile",
+    "QuantileTransformer", "PowerTransformer", "TfidfVectorizer", "CountVectorizer",
     "make_pipeline", "make_union",
 }
 DATA_CLEANERS = {"drop_duplicates", "drop", "replace", "rename"}
 MISSING_VALUE_HANDLERS = {"dropna", "fillna", "interpolate"}
-SPLITTERS = {"train_test_split", "StratifiedShuffleSplit", "KFold", "StratifiedKFold"}
+SPLITTERS = {
+    "train_test_split",
+    "StratifiedShuffleSplit",
+    "KFold",
+    "StratifiedKFold",
+    "GroupShuffleSplit",
+    "GroupKFold",
+    "StratifiedGroupKFold",
+    "TimeSeriesSplit",
+    "RepeatedKFold",
+    "RepeatedStratifiedKFold",
+    "LeaveOneGroupOut",
+}
 PREDICTORS = {"predict", "predict_proba", "decision_function"}
 EVALUATORS = {
     "score", "evaluate", "accuracy_score", "balanced_accuracy_score",
@@ -143,7 +157,11 @@ def _operation_kind(call: ast.Call) -> str | None:
     if method in PREPROCESSOR_TYPES:
         return "preprocessing"
     if method.endswith(MODEL_SUFFIXES) or (
-        method.startswith(("LogisticRegression", "LinearRegression", "SVC", "SVR", "KMeans"))
+        method.startswith((
+            "LogisticRegression", "LinearRegression", "Ridge", "Lasso", "ElasticNet",
+            "SVC", "SVR", "KMeans", "GaussianNB", "MultinomialNB", "BernoulliNB",
+            "ComplementNB", "LinearDiscriminantAnalysis", "QuadraticDiscriminantAnalysis",
+        ))
     ):
         return "model"
     return None
@@ -267,6 +285,14 @@ def analyze_notebook(
                     )
         for variable in operation["outputs"]:
             previous_nodes_by_variable[variable] = [node_id]
+        if (
+            kind == "preprocessing"
+            and call_name == "fit"
+            and not operation["outputs"]
+            and isinstance(operation["receiver"], str)
+            and operation["receiver"].isidentifier()
+        ):
+            previous_nodes_by_variable[operation["receiver"]] = [node_id]
         return operation
 
     for cell in cells:

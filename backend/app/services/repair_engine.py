@@ -245,6 +245,170 @@ def generate_corrected_notebook(
     return corrected_bytes, _corrected_filename(filename)
 
 
+def _load_validated_notebook(content: bytes) -> dict[str, Any]:
+    try:
+        notebook_text = content.decode("utf-8-sig")
+        raw_notebook = json.loads(notebook_text)
+        if (
+            not isinstance(raw_notebook, dict)
+            or isinstance(raw_notebook.get("nbformat"), bool)
+            or raw_notebook.get("nbformat") != 4
+        ):
+            raise RepairError(
+                "invalid_notebook_structure",
+                "Only nbformat v4 notebooks can be repaired.",
+            )
+        original_notebook = nbformat.reads(notebook_text, as_version=nbformat.NO_CONVERT)
+        nbformat.validate(original_notebook)
+        return raw_notebook
+    except RepairError:
+        raise
+    except (
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        nbformat.NBFormatError,
+        TypeError,
+        ValueError,
+    ) as error:
+        raise RepairError(
+            "invalid_notebook_structure",
+            "The uploaded notebook is not valid UTF-8 nbformat v4 JSON.",
+        ) from error
+
+
+def validate_ai_cell_changes(
+    content: bytes,
+    cell_changes: list[dict[str, Any]],
+    *,
+    target_finding_rule: str | None = None,
+    research_objective: str | None = None,
+) -> dict[str, Any]:
+    """Validate AI-proposed cell modifications against Repair Center safety gates."""
+    raw_notebook = _load_validated_notebook(content)
+    parsed_cells = _source_cells(raw_notebook)
+    cells_by_index = {cell["index"]: cell for cell in parsed_cells}
+
+    errors: list[str] = []
+    if not cell_changes:
+        errors.append("At least one cell modification is required.")
+
+    seen_cells: set[int] = set()
+    corrected_by_cell: dict[int, str] = {}
+    for change in cell_changes:
+        cell_index = change.get("cell_index")
+        original_code = change.get("original_code")
+        corrected_code = change.get("corrected_code")
+        if not isinstance(cell_index, int) or cell_index not in cells_by_index:
+            errors.append(f"Invalid cell index: {cell_index!r}.")
+            continue
+        if cell_index in seen_cells:
+            errors.append(f"Duplicate modification for cell {cell_index + 1}.")
+            continue
+        seen_cells.add(cell_index)
+        cell = cells_by_index[cell_index]
+        if cell.get("cell_type") != "code":
+            errors.append(f"Cell {cell_index + 1} is not a code cell.")
+            continue
+        if not isinstance(original_code, str) or not isinstance(corrected_code, str):
+            errors.append(f"Cell {cell_index + 1} requires string source code.")
+            continue
+        if cell["source"] != original_code:
+            errors.append(
+                f"Cell {cell_index + 1} original_code does not match the stored notebook source."
+            )
+            continue
+        if original_code == corrected_code:
+            errors.append(f"Cell {cell_index + 1} proposed code is identical to original code.")
+            continue
+        try:
+            compile(corrected_code, f"<ai-repair-cell-{cell_index + 1}>", "exec")
+            ast.parse(corrected_code)
+        except SyntaxError as error:
+            errors.append(f"Cell {cell_index + 1} failed Python syntax validation: {error.msg}.")
+            continue
+        corrected_by_cell[cell_index] = corrected_code
+
+    syntax_status = "passed" if not errors and corrected_by_cell else "failed"
+    nb_status = "not_run"
+    finding_pattern_status = "not_checked"
+    remaining_rules: list[str] = []
+
+    if not errors:
+        candidate_raw = copy.deepcopy(raw_notebook)
+        for cell_index, code in corrected_by_cell.items():
+            candidate_raw["cells"][cell_index]["source"] = code
+            candidate_raw["cells"][cell_index]["execution_count"] = None
+            candidate_raw["cells"][cell_index]["outputs"] = []
+        try:
+            validated = nbformat.reads(
+                json.dumps(candidate_raw, ensure_ascii=False), as_version=nbformat.NO_CONVERT
+            )
+            nbformat.validate(validated)
+            nb_status = "passed"
+        except (nbformat.NBFormatError, TypeError, ValueError) as error:
+            nb_status = "failed"
+            errors.append(f"Candidate notebook failed nbformat validation: {error}.")
+
+        candidate_cells = copy.deepcopy(parsed_cells)
+        for cell in candidate_cells:
+            if cell["index"] in corrected_by_cell:
+                cell["source"] = corrected_by_cell[cell["index"]]
+        reanalysis = analyze_notebook(candidate_cells, research_objective)
+        remaining_rules = [
+            str(item.get("rule_id", item.get("id")))
+            for item in reanalysis.get("findings", [])
+        ]
+        if target_finding_rule:
+            if target_finding_rule in remaining_rules:
+                finding_pattern_status = "still detected by static rule"
+            else:
+                finding_pattern_status = "no longer detected by the static rule"
+
+    return {
+        "passed": len(errors) == 0 and nb_status == "passed",
+        "python_syntax": syntax_status,
+        "notebook_structure": nb_status,
+        "unrelated_cells": "unchanged" if not errors else "unverified",
+        "finding_pattern": finding_pattern_status,
+        "remaining_finding_rules": remaining_rules,
+        "experiment_verification": "not_performed",
+        "errors": errors,
+    }
+
+
+def generate_ai_corrected_notebook(
+    content: bytes,
+    filename: str,
+    cell_changes: list[dict[str, Any]],
+    *,
+    target_finding_rule: str | None = None,
+    research_objective: str | None = None,
+) -> tuple[bytes, str, dict[str, Any]]:
+    """Apply human-approved AI cell modifications to a separate validated notebook."""
+    validation = validate_ai_cell_changes(
+        content,
+        cell_changes,
+        target_finding_rule=target_finding_rule,
+        research_objective=research_objective,
+    )
+    if not validation["passed"]:
+        raise RepairError(
+            "invalid_ai_repair",
+            " ".join(validation["errors"]) or "The proposed AI repair failed validation.",
+        )
+
+    raw_notebook = _load_validated_notebook(content)
+    corrected = copy.deepcopy(raw_notebook)
+    for change in cell_changes:
+        cell = corrected["cells"][change["cell_index"]]
+        cell["source"] = change["corrected_code"]
+        cell["execution_count"] = None
+        cell["outputs"] = []
+
+    corrected_bytes = json.dumps(corrected, ensure_ascii=False, indent=1).encode("utf-8")
+    return corrected_bytes, _corrected_filename(filename), validation
+
+
 def _preprocessing_repair(
     cells: list[dict[str, Any]], finding: dict[str, Any]
 ) -> dict[str, Any] | None:
@@ -565,7 +729,7 @@ def _mark_conflicts(catalog: list[dict[str, Any]]) -> None:
                         "review and resolve it manually."
                     )
                     repair["limitations"].append(
-                        "Only one proposal affecting a given cell can be approved in this phase."
+                        "Only one proposal affecting a given cell can be approved at a time."
                     )
 
 

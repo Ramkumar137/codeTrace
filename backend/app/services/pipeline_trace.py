@@ -22,12 +22,16 @@ OPERATION_LABELS = {
 }
 
 MISSING_VALUE_NAMES = {
-    "dropna", "fillna", "interpolate", "simpleimputer", "impute"
+    "dropna", "fillna", "interpolate", "simpleimputer", "knnimputer", "iterativeimputer", "impute"
 }
 ENCODING_NAMES = {
-    "onehotencoder", "labelencoder", "ordinalencoder", "get_dummies", "encode"
+    "onehotencoder", "labelencoder", "ordinalencoder", "targetencoder",
+    "tfidfvectorizer", "countvectorizer", "get_dummies", "encode",
 }
-SCALING_NAMES = {"standardscaler", "minmaxscaler", "robustscaler"}
+SCALING_NAMES = {
+    "standardscaler", "minmaxscaler", "robustscaler", "maxabsscaler",
+    "quantiletransformer", "powertransformer",
+}
 FEATURE_SELECTION_NAMES = {
     "selectkbest", "selectfrommodel", "rfe", "variancethreshold"
 }

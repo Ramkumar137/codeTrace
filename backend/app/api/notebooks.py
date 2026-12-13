@@ -216,9 +216,11 @@ async def analyze_integrated(
                 detail={"code": error.code, "message": error.message},
             ) from error
 
-        notebook_id, access_token = get_execution_store().create_original_notebook(
+        store = get_execution_store()
+        notebook_id, access_token = store.create_original_notebook(
             notebook_filename, notebook_content, research_objective
         )
+        store.save_integrated_context(notebook_id, integrated)
         return {
             "status": "success",
             "notebook_id": notebook_id,

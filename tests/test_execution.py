@@ -569,7 +569,6 @@ def test_paired_experiment_comparison_uses_actual_completed_metrics(
     )
     assert uploaded.status_code == 200
     data = uploaded.json()
-    headers = {"Authorization": f"******"}
     headers = {"Authorization": "Bearer " + data["access_token"]}
     attached = client.post(
         f"/api/notebooks/{data['notebook_id']}/datasets",
@@ -821,3 +820,22 @@ async def test_missing_docker_cli_is_reported_as_unavailable(monkeypatch):
     )
 
     assert await runner.is_available() is False
+
+
+def test_execution_environment_endpoint_reports_runner_status(monkeypatch, tmp_path):
+    store = ExecutionStore(tmp_path)
+    runner = MockDockerRunner(available=True)
+    manager = ExecutionManager(store, runner)
+    monkeypatch.setattr(main, "execution_store", store)
+    monkeypatch.setattr(main, "execution_manager", manager)
+
+    response = client.get("/api/executions/environment")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    assert body["environment"]["network"] == "none"
+
+    runner.available = False
+    unavailable_response = client.get("/api/executions/environment")
+    assert unavailable_response.status_code == 200
+    assert unavailable_response.json()["available"] is False
